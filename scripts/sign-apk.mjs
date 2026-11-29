@@ -217,12 +217,197 @@ function findExecutableOnPath(names) {
   return null;
 }
 
+function hasJavaBinary(dir) {
+  if (!dir) return false;
+  return fs.existsSync(path.join(dir, 'bin', isWindows() ? 'java.exe' : 'java'));
+}
+
+function normalizeJavaHome(rawDir) {
+  if (!rawDir) return null;
+  let cleaned = rawDir.trim().replace(/^["']|["']$/g, '').trim();
+  cleaned = cleaned.replace(/[\\/]+$/, '');
+  if (!cleaned) return null;
+
+  if (hasJavaBinary(cleaned)) {
+    return cleaned;
+  }
+
+  if (path.basename(cleaned).toLowerCase() === 'bin') {
+    const parent = path.dirname(cleaned);
+    if (hasJavaBinary(parent)) {
+      return parent;
+    }
+  }
+
+  return null;
+}
+
+function readJdkMajorVersion(javaHome) {
+  if (!javaHome) return null;
+  const releaseFile = path.join(javaHome, 'release');
+  if (!fs.existsSync(releaseFile)) return null;
+
+  try {
+    const content = fs.readFileSync(releaseFile, 'utf8');
+    const match = content.match(/JAVA_VERSION="([^"]+)"/);
+    if (!match) return null;
+    const rawVersion = match[1];
+    const parts = rawVersion.split('.');
+    const first = Number.parseInt(parts[0], 10);
+    if (Number.isNaN(first)) return null;
+    if (first === 1 && parts.length > 1) {
+      const legacy = Number.parseInt(parts[1], 10);
+      return Number.isNaN(legacy) ? null : legacy;
+    }
+    return first;
+  } catch {
+    return null;
+  }
+}
+
+function collectCandidateJavaHomes() {
+  const rawCandidates = [];
+
+  if (process.env.JAVA_HOME) {
+    rawCandidates.push(process.env.JAVA_HOME);
+  }
+
+  if (isWindows()) {
+    rawCandidates.push('C:\\Program Files\\Android\\Android Studio\\jbr');
+    for (const base of [
+      'C:\\Program Files\\Eclipse Adoptium',
+      'C:\\Program Files\\Java',
+      'C:\\Program Files\\Microsoft',
+    ]) {
+      if (!fs.existsSync(base)) continue;
+      for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          rawCandidates.push(path.join(base, entry.name));
+        }
+      }
+    }
+  } else if (process.platform === 'darwin') {
+    rawCandidates.push('/Applications/Android Studio.app/Contents/jbr/Contents/Home');
+    const jvmBase = '/Library/Java/JavaVirtualMachines';
+    if (fs.existsSync(jvmBase)) {
+      for (const entry of fs.readdirSync(jvmBase, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          rawCandidates.push(path.join(jvmBase, entry.name, 'Contents', 'Home'));
+        }
+      }
+    }
+  } else {
+    const jvmBase = '/usr/lib/jvm';
+    if (fs.existsSync(jvmBase)) {
+      for (const entry of fs.readdirSync(jvmBase, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          rawCandidates.push(path.join(jvmBase, entry.name));
+        }
+      }
+    }
+  }
+
+  const unique = [];
+  const seen = new Set();
+  for (const raw of rawCandidates) {
+    const normalized = normalizeJavaHome(raw);
+    if (!normalized) continue;
+    const key = isWindows() ? normalized.toLowerCase() : normalized;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(normalized);
+  }
+
+  return unique;
+}
+
+function isAndroidCompatibleJdk(major) {
+  return major !== null && major >= 17 && major <= 21;
+}
+
+function scoreJavaCandidate(javaHome, major) {
+  let score = 0;
+  if (major === 21) score += 1000;
+  else if (major === 17) score += 900;
+  else if (major !== null && major >= 18 && major <= 20) score += 700 + major;
+  else if (major !== null) score += 100 + Math.min(major, 50);
+
+  const lower = javaHome.toLowerCase();
+  if (!lower.includes('graalvm')) score += 50;
+  if (lower.includes('android studio\\jbr') || lower.includes('android studio.app')) score += 30;
+  if (lower.includes('eclipse adoptium') || lower.includes('microsoft')) score += 20;
+  return score;
+}
+
+function resolveJavaHome({ requireAndroidCompatible = false } = {}) {
+  const rawEnv = process.env.JAVA_HOME?.trim() || '';
+  const envHome = normalizeJavaHome(rawEnv);
+
+  if (envHome) {
+    const envMajor = readJdkMajorVersion(envHome);
+    if (!requireAndroidCompatible || isAndroidCompatibleJdk(envMajor)) {
+      const overridden = envHome !== rawEnv;
+      return {
+        javaHome: envHome,
+        major: envMajor,
+        overridden,
+        reason: overridden ? 'stripped trailing bin/invalid formatting from JAVA_HOME' : null,
+      };
+    }
+  }
+
+  const candidates = collectCandidateJavaHomes()
+    .map((javaHome) => ({
+      javaHome,
+      major: readJdkMajorVersion(javaHome),
+    }))
+    .filter((item) => !requireAndroidCompatible || isAndroidCompatibleJdk(item.major))
+    .sort((a, b) => scoreJavaCandidate(b.javaHome, b.major) - scoreJavaCandidate(a.javaHome, a.major));
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  const chosen = candidates[0];
+  let reason;
+  if (!rawEnv) {
+    reason = 'JAVA_HOME not set';
+  } else if (!envHome) {
+    reason = `JAVA_HOME "${rawEnv}" is invalid`;
+  } else {
+    const envMajor = readJdkMajorVersion(envHome);
+    reason = `JAVA_HOME points to JDK ${envMajor}, which is outside Android's supported JDK 17-21 range`;
+  }
+
+  return {
+    javaHome: chosen.javaHome,
+    major: chosen.major,
+    overridden: true,
+    reason,
+  };
+}
+
+function buildJavaEnv(baseEnv, javaHome) {
+  const env = { ...baseEnv };
+  if (!javaHome) {
+    return env;
+  }
+
+  env.JAVA_HOME = javaHome;
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+  const javaBin = path.join(javaHome, 'bin');
+  const currentPath = env[pathKey] ?? '';
+  env[pathKey] = currentPath ? `${javaBin}${path.delimiter}${currentPath}` : javaBin;
+  return env;
+}
+
 function findKeytool() {
   const names = isWindows() ? ['keytool.exe', 'keytool'] : ['keytool'];
 
-  if (process.env.JAVA_HOME) {
+  const resolved = resolveJavaHome({ requireAndroidCompatible: false });
+  if (resolved?.javaHome) {
     for (const name of names) {
-      const candidate = path.join(process.env.JAVA_HOME, 'bin', name);
+      const candidate = path.join(resolved.javaHome, 'bin', name);
       if (fs.existsSync(candidate)) return candidate;
     }
   }
@@ -465,11 +650,12 @@ function ensureSigningCredentials(dname) {
   };
 }
 
-function verifyApkSignature(apksigner, apkPath) {
+function verifyApkSignature(apksigner, apkPath, envOverride = process.env) {
   const result = runOrThrow(
     apksigner,
     ['verify', '--verbose', '--print-certs', apkPath],
-    'apksigner verify'
+    'apksigner verify',
+    { env: envOverride }
   );
   const summaryLines = result.stdout
     .split(/\r?\n/)
@@ -514,6 +700,10 @@ function signAndVerifyApk(inputApk, outputApk, creds) {
       console.log('[DocuDash Signing] zipalign not found; signing input APK directly.');
     }
 
+    const javaEnv = buildJavaEnv(
+      process.env,
+      resolveJavaHome({ requireAndroidCompatible: false })?.javaHome
+    );
     const signedTempApk = path.join(tempWorkDir, 'signed.apk');
     console.log('[DocuDash Signing] Signing APK with apksigner...');
     runOrThrow(
@@ -541,7 +731,7 @@ function signAndVerifyApk(inputApk, outputApk, creds) {
       'apksigner sign',
       {
         env: {
-          ...process.env,
+          ...javaEnv,
           DOCUDASH_SIGN_STORE_PASS: creds.storePassword,
           DOCUDASH_SIGN_KEY_PASS: creds.keyPassword,
         },
@@ -549,7 +739,7 @@ function signAndVerifyApk(inputApk, outputApk, creds) {
     );
 
     fs.copyFileSync(signedTempApk, outputApk);
-    verifyApkSignature(apksigner, outputApk);
+    verifyApkSignature(apksigner, outputApk, javaEnv);
   } finally {
     fs.rmSync(tempWorkDir, { recursive: true, force: true });
   }
@@ -579,17 +769,36 @@ function buildReleaseApk(creds, forcePrebuild) {
     );
   }
 
-  console.log('[DocuDash Build] Building signed release APK via Gradle...');
-  runOrThrow(gradlew, ['assembleRelease'], 'Gradle assembleRelease', {
-    cwd: androidDir,
-    stdio: 'inherit',
-    env: {
+  const resolvedJava = resolveJavaHome({ requireAndroidCompatible: true });
+  if (!resolvedJava) {
+    throw new Error(
+      'Unable to locate a compatible JDK (version 17-21) for Android Gradle builds. Install JDK 17 or 21 (or Android Studio JBR) and set JAVA_HOME to the JDK root folder (without \\bin).'
+    );
+  }
+
+  if (resolvedJava.overridden) {
+    console.log(
+      `[DocuDash Build] Using JDK ${resolvedJava.major ?? 'unknown'} at ${resolvedJava.javaHome} (${resolvedJava.reason}).`
+    );
+  }
+
+  const gradleEnv = buildJavaEnv(
+    {
       ...process.env,
       DOCUDASH_UPLOAD_STORE_FILE: creds.storeFile,
       DOCUDASH_UPLOAD_STORE_PASSWORD: creds.storePassword,
       DOCUDASH_UPLOAD_KEY_ALIAS: creds.keyAlias,
       DOCUDASH_UPLOAD_KEY_PASSWORD: creds.keyPassword,
     },
+    resolvedJava.javaHome
+  );
+  const postCheckEnv = buildJavaEnv(process.env, resolvedJava.javaHome);
+
+  console.log('[DocuDash Build] Building signed release APK via Gradle...');
+  runOrThrow(gradlew, ['assembleRelease'], 'Gradle assembleRelease', {
+    cwd: androidDir,
+    stdio: 'inherit',
+    env: gradleEnv,
   });
 
   if (!fs.existsSync(DEFAULT_RELEASE_APK)) {
@@ -604,9 +813,11 @@ function buildReleaseApk(creds, forcePrebuild) {
     return;
   }
 
-  const verifyCheck = runProcess(apksigner, ['verify', DEFAULT_RELEASE_APK]);
+  const verifyCheck = runProcess(apksigner, ['verify', DEFAULT_RELEASE_APK], {
+    env: postCheckEnv,
+  });
   if (verifyCheck.status === 0) {
-    verifyApkSignature(apksigner, DEFAULT_RELEASE_APK);
+    verifyApkSignature(apksigner, DEFAULT_RELEASE_APK, postCheckEnv);
   } else {
     console.log(
       '[DocuDash Build] Gradle output was not signed with release key; applying apksigner now...'
