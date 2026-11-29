@@ -119,7 +119,14 @@ function PermissionsPromptController() {
 }
 
 function RootNavigator() {
-  const { isAuthenticated, isPasswordRecovery, isAppManager, isStaff, isLoading } = useAuth();
+  const {
+    isAuthenticated,
+    needsProfileOnboarding,
+    isPasswordRecovery,
+    isAppManager,
+    isStaff,
+    isLoading,
+  } = useAuth();
   const { colors } = useTheme();
 
   if (isLoading) {
@@ -138,6 +145,14 @@ function RootNavigator() {
       ? '/(admin)'
       : '/(resident)/(tabs)';
 
+  const protectedFallback = isPasswordRecovery
+    ? '/reset-password'
+    : needsProfileOnboarding
+      ? '/complete-profile'
+      : isAuthenticated
+        ? authenticatedHome
+        : '/(auth)';
+
   return (
     <Stack
       screenOptions={{
@@ -146,37 +161,45 @@ function RootNavigator() {
       }}
     >
       <Stack.Screen name="reset-password" />
+      <Stack.Screen name="auth-callback" />
 
       <Stack.Protected
-        guard={!isAuthenticated && !isPasswordRecovery}
-        redirectTo={isPasswordRecovery ? '/reset-password' : authenticatedHome}
+        guard={!isAuthenticated && !needsProfileOnboarding && !isPasswordRecovery}
+        redirectTo={
+          isPasswordRecovery
+            ? '/reset-password'
+            : needsProfileOnboarding
+              ? '/complete-profile'
+              : authenticatedHome
+        }
       >
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
 
       <Stack.Protected
+        guard={needsProfileOnboarding && !isPasswordRecovery}
+        redirectTo={protectedFallback}
+      >
+        <Stack.Screen name="complete-profile" />
+      </Stack.Protected>
+
+      <Stack.Protected
         guard={isAuthenticated && isAppManager && !isPasswordRecovery}
-        redirectTo={
-          isPasswordRecovery ? '/reset-password' : isAuthenticated ? authenticatedHome : '/(auth)'
-        }
+        redirectTo={protectedFallback}
       >
         <Stack.Screen name="(manager)" />
       </Stack.Protected>
 
       <Stack.Protected
         guard={isAuthenticated && !isAppManager && !isStaff && !isPasswordRecovery}
-        redirectTo={
-          isPasswordRecovery ? '/reset-password' : isAuthenticated ? authenticatedHome : '/(auth)'
-        }
+        redirectTo={protectedFallback}
       >
         <Stack.Screen name="(resident)" />
       </Stack.Protected>
 
       <Stack.Protected
         guard={isAuthenticated && !isAppManager && isStaff && !isPasswordRecovery}
-        redirectTo={
-          isPasswordRecovery ? '/reset-password' : isAuthenticated ? authenticatedHome : '/(auth)'
-        }
+        redirectTo={protectedFallback}
       >
         <Stack.Screen name="(admin)" />
       </Stack.Protected>

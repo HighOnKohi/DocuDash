@@ -1,0 +1,141 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import * as Linking from 'expo-linking';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Platform, Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import logoSource from '@/assets/images/logo.png';
+import { Banner } from '@/components/StateView';
+import { useAuth } from '@/contexts/AuthContext';
+import { useTheme } from '@/contexts/ThemeContext';
+import { completeOAuthFromUrl, isStaffRole } from '@/services/authService';
+import { toServiceError } from '@/services/supabase';
+
+/**
+ * OAuth redirect landing screen (`/auth-callback` on Web and `docudash://auth-callback` on Native).
+ * Completes the Supabase session and sends first-time OAuth users to `/complete-profile`
+ * or returning users straight to their dashboard.
+ */
+export default function AuthCallbackScreen() {
+  const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const { syncOAuthSession } = useAuth();
+  const linkingUrl = Linking.useLinkingURL();
+  const routeParams = useLocalSearchParams<{
+    code?: string;
+    error?: string;
+    error_description?: string;
+  }>();
+
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    const queryParts = new URLSearchParams();
+    if (typeof routeParams.code === 'string' && routeParams.code) {
+      queryParts.set('code', routeParams.code);
+    }
+    if (typeof routeParams.error === 'string' && routeParams.error) {
+      queryParts.set('error', routeParams.error);
+    }
+    if (typeof routeParams.error_description === 'string' && routeParams.error_description) {
+      queryParts.set('error_description', routeParams.error_description);
+    }
+
+    const fallbackParamUrl = queryParts.toString() ? `https://localhost/auth-callback?${queryParts.toString()}` : null;
+    const candidateUrl =
+      Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href
+        ? window.location.href
+        : linkingUrl || fallbackParamUrl;
+
+    void completeOAuthFromUrl(candidateUrl)
+      .then(async (session) => {
+        if (!active) return;
+        const { profile, isAppManager } = await syncOAuthSession(session);
+        if (!active) return;
+
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && window.history?.replaceState) {
+          window.history.replaceState({}, '', '/auth-callback');
+        }
+
+        if (isAppManager) {
+          router.replace('/(manager)');
+        } else if (!profile) {
+          router.replace('/complete-profile');
+        } else if (isStaffRole(profile.role)) {
+          router.replace('/(admin)');
+        } else {
+          router.replace('/(resident)/(tabs)');
+        }
+      })
+      .catch((error) => {
+        if (!active) return;
+        setErrorMessage(
+          toServiceError(error, 'Unable to complete social sign-in. Please try again.').message
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    linkingUrl,
+    routeParams.code,
+    routeParams.error,
+    routeParams.error_description,
+    syncOAuthSession,
+  ]);
+
+  return (
+    <View
+      className="flex-1 items-center justify-center bg-surface px-6"
+      style={{ paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }}
+    >
+      <View className="w-full max-w-md items-center gap-5">
+        <Image
+          source={logoSource}
+          resizeMode="contain"
+          style={{ width: 64, height: 64, borderRadius: 16 }}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+
+        {errorMessage ? (
+          <>
+            <View className="items-center gap-1.5">
+              <View className="h-12 w-12 items-center justify-center rounded-full bg-red-50 dark:bg-red-950/50">
+                <MaterialIcons name="error-outline" size={26} color={colors.danger} />
+              </View>
+              <Text className="text-center text-xl font-extrabold text-ink">
+                Sign-in could not finish
+              </Text>
+            </View>
+
+            <View className="w-full">
+              <Banner tone="error" message={errorMessage} />
+            </View>
+
+            <Pressable
+              onPress={() => router.replace('/(auth)/login')}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Sign In"
+              className="min-h-[52px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
+            >
+              <Text className="text-base font-bold text-white">Back to Sign In</Text>
+            </Pressable>
+          </>
+        ) : (
+          <View className="items-center gap-3">
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text className="text-lg font-bold text-ink">Completing sign-in...</Text>
+            <Text className="text-center text-sm text-ink-muted">
+              Verifying your account details and redirecting you securely.
+            </Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}

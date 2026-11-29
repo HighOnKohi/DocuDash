@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Link, router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type ComponentRef, useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -15,36 +15,33 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
+import { BotProtectionField } from '@/components/BotProtectionField';
+import {
+  INITIAL_PHILIPPINE_ADDRESS_VALUE,
+  PhilippineAddressFields,
+  type PhilippineAddressValue,
+  validateAndResolvePhilippineAddress,
+} from '@/components/PhilippineAddressFields';
 import { PrivacyPolicyModal } from '@/components/PrivacyPolicyModal';
-import { SelectField, type SelectOption } from '@/components/SelectField';
 import { SettingsButton } from '@/components/SettingsModal';
+import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
 import { TermsModal } from '@/components/TermsModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import {
-  composePhilippineAddress,
-  fetchBarangays,
-  fetchCitiesByProvince,
-  fetchCitiesByRegion,
-  fetchProvinces,
-  fetchRegions,
-  type PhLocationOption,
-} from '@/services/locationService';
 import { toServiceError } from '@/services/supabase';
-
-function toSelectOptions(items: PhLocationOption[]): SelectOption[] {
-  return items.map((item) => ({
-    value: item.code,
-    label: item.name,
-    subtitle: item.subtitle,
-  }));
-}
+import type { BotVerifyResponse, OAuthProvider } from '@/types/database';
 
 export default function RegisterScreen() {
   const insets = useSafeAreaInsets();
-  const { signUp, configError } = useAuth();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { signUp, signInWithOAuth, configError } = useAuth();
   const { colors } = useTheme();
+
+  // Bot protection
+  const [botVerification, setBotVerification] = useState<BotVerifyResponse | null>(null);
+  const [botResetKey, setBotResetKey] = useState(0);
+  const [oauthProvider, setOauthProvider] = useState<OAuthProvider | null>(null);
 
   // Personal details
   const [fullName, setFullName] = useState('');
@@ -52,34 +49,9 @@ export default function RegisterScreen() {
   const [contactNumber, setContactNumber] = useState('');
 
   // Philippine PSGC address state
-  const [manualAddressMode, setManualAddressMode] = useState(false);
-  const [manualAddress, setManualAddress] = useState('');
-  const [streetAddress, setStreetAddress] = useState('');
-
-  const [regions, setRegions] = useState<PhLocationOption[]>([]);
-  const [regionsLoading, setRegionsLoading] = useState(true);
-  const [regionsError, setRegionsError] = useState<string | null>(null);
-  const [regionRetryKey, setRegionRetryKey] = useState(0);
-  const [selectedRegion, setSelectedRegion] = useState<PhLocationOption | null>(null);
-
-  const [provinces, setProvinces] = useState<PhLocationOption[]>([]);
-  const [provincesLoading, setProvincesLoading] = useState(false);
-  const [provincesError, setProvincesError] = useState<string | null>(null);
-  const [provinceRetryKey, setProvinceRetryKey] = useState(0);
-  const [selectedProvince, setSelectedProvince] = useState<PhLocationOption | null>(null);
-  const [hasProvinces, setHasProvinces] = useState(true);
-
-  const [cities, setCities] = useState<PhLocationOption[]>([]);
-  const [citiesLoading, setCitiesLoading] = useState(false);
-  const [citiesError, setCitiesError] = useState<string | null>(null);
-  const [cityRetryKey, setCityRetryKey] = useState(0);
-  const [selectedCity, setSelectedCity] = useState<PhLocationOption | null>(null);
-
-  const [barangays, setBarangays] = useState<PhLocationOption[]>([]);
-  const [barangaysLoading, setBarangaysLoading] = useState(false);
-  const [barangaysError, setBarangaysError] = useState<string | null>(null);
-  const [barangayRetryKey, setBarangayRetryKey] = useState(0);
-  const [selectedBarangay, setSelectedBarangay] = useState<PhLocationOption | null>(null);
+  const [addressValue, setAddressValue] = useState<PhilippineAddressValue>(
+    INITIAL_PHILIPPINE_ADDRESS_VALUE
+  );
 
   // Security & agreements
   const [password, setPassword] = useState('');
@@ -96,264 +68,51 @@ export default function RegisterScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
 
-  // 1. Load Philippine regions on mount (or retry)
-  useEffect(() => {
-    let cancelled = false;
+  const isBusy = submitting || oauthProvider !== null;
+  const isHumanVerified = Boolean(botVerification);
 
-    void fetchRegions()
-      .then((list) => {
-        if (!cancelled) {
-          setRegions(list);
-          setRegionsLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setRegionsError(
-            error instanceof Error ? error.message : 'Unable to load Philippine regions.'
-          );
-          setRegionsLoading(false);
-        }
-      });
+  const handleResetBotCheck = useCallback(() => {
+    setBotVerification(null);
+  }, []);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [regionRetryKey]);
+  async function handleOAuthSignUp(provider: OAuthProvider) {
+    setErrorMessage(null);
 
-  // 2. Load provinces when region changes (or cities directly if region has no provinces, e.g. NCR)
-  useEffect(() => {
-    if (!selectedRegion) {
+    if (!botVerification) {
+      setErrorMessage(
+        'Please complete the "I am not a robot" verification above before signing up with Google.'
+      );
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
 
-    let cancelled = false;
-
-    void fetchProvinces(selectedRegion.code)
-      .then(async (provList) => {
-        if (cancelled) return;
-        setProvinces(provList);
-        setProvincesLoading(false);
-
-        if (provList.length === 0) {
-          setHasProvinces(false);
-          setCitiesLoading(true);
-          try {
-            const regionCities = await fetchCitiesByRegion(selectedRegion.code);
-            if (!cancelled) {
-              setCities(regionCities);
-              setCitiesLoading(false);
-            }
-          } catch (error) {
-            if (!cancelled) {
-              setCitiesError(
-                error instanceof Error ? error.message : 'Unable to load cities/municipalities.'
-              );
-              setCitiesLoading(false);
-            }
-          }
-        } else {
-          setHasProvinces(true);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setProvincesError(
-            error instanceof Error ? error.message : 'Unable to load provinces.'
-          );
-          setProvincesLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedRegion, provinceRetryKey]);
-
-  // 3. Load cities/municipalities when province changes
-  useEffect(() => {
-    if (!selectedRegion || !hasProvinces || !selectedProvince) {
-      return;
+    setOauthProvider(provider);
+    try {
+      const result = await signInWithOAuth(provider);
+      if (result.status === 'cancelled') {
+        setOauthProvider(null);
+      }
+      // First-time OAuth users have no `profiles` row yet, so Stack.Protected
+      // immediately routes them to /complete-profile to enter their details.
+    } catch (error) {
+      setBotVerification(null);
+      setBotResetKey((k) => k + 1);
+      setErrorMessage(toServiceError(error, 'Unable to sign up with Google.').message);
+    } finally {
+      setOauthProvider(null);
     }
-
-    let cancelled = false;
-
-    void fetchCitiesByProvince(selectedProvince.code)
-      .then((list) => {
-        if (!cancelled) {
-          setCities(list);
-          setCitiesLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setCitiesError(
-            error instanceof Error ? error.message : 'Unable to load cities/municipalities.'
-          );
-          setCitiesLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedRegion, selectedProvince, hasProvinces, cityRetryKey]);
-
-  // 4. Retry loading cities directly when region has no provinces
-  useEffect(() => {
-    if (!selectedRegion || hasProvinces || cityRetryKey === 0) {
-      return;
-    }
-
-    let cancelled = false;
-
-    void fetchCitiesByRegion(selectedRegion.code)
-      .then((list) => {
-        if (!cancelled) {
-          setCities(list);
-          setCitiesLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setCitiesError(
-            error instanceof Error ? error.message : 'Unable to load cities/municipalities.'
-          );
-          setCitiesLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedRegion, hasProvinces, cityRetryKey]);
-
-  // 5. Load barangays when city/municipality changes
-  useEffect(() => {
-    if (!selectedCity || !selectedRegion) {
-      return;
-    }
-
-    let cancelled = false;
-
-    void fetchBarangays(selectedCity.code, selectedRegion.code)
-      .then((list) => {
-        if (!cancelled) {
-          setBarangays(list);
-          setBarangaysLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setBarangaysError(
-            error instanceof Error ? error.message : 'Unable to load barangays.'
-          );
-          setBarangaysLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedCity, selectedRegion, barangayRetryKey]);
-
-  const handleSelectRegion = useCallback((option: SelectOption) => {
-    setSelectedRegion({ code: option.value, name: option.label });
-    setSelectedProvince(null);
-    setSelectedCity(null);
-    setSelectedBarangay(null);
-    setProvinces([]);
-    setCities([]);
-    setBarangays([]);
-    setHasProvinces(true);
-    setProvincesLoading(true);
-    setCitiesLoading(false);
-    setBarangaysLoading(false);
-    setProvincesError(null);
-    setCitiesError(null);
-    setBarangaysError(null);
-  }, []);
-
-  const handleSelectProvince = useCallback((option: SelectOption) => {
-    setSelectedProvince({ code: option.value, name: option.label });
-    setSelectedCity(null);
-    setSelectedBarangay(null);
-    setCities([]);
-    setBarangays([]);
-    setCitiesLoading(true);
-    setBarangaysLoading(false);
-    setCitiesError(null);
-    setBarangaysError(null);
-  }, []);
-
-  const handleSelectCity = useCallback((option: SelectOption) => {
-    setSelectedCity({ code: option.value, name: option.label });
-    setSelectedBarangay(null);
-    setBarangays([]);
-    setBarangaysLoading(true);
-    setBarangaysError(null);
-  }, []);
-
-  const handleSelectBarangay = useCallback((option: SelectOption) => {
-    setSelectedBarangay({
-      code: option.value,
-      name: option.label,
-      subtitle: option.subtitle,
-    });
-  }, []);
-
-  const handleRetryRegions = useCallback(() => {
-    setRegionsLoading(true);
-    setRegionsError(null);
-    setRegionRetryKey((k) => k + 1);
-  }, []);
-
-  const handleRetryProvinces = useCallback(() => {
-    setProvincesLoading(true);
-    setProvincesError(null);
-    setProvinceRetryKey((k) => k + 1);
-  }, []);
-
-  const handleRetryCities = useCallback(() => {
-    setCitiesLoading(true);
-    setCitiesError(null);
-    setCityRetryKey((k) => k + 1);
-  }, []);
-
-  const handleRetryBarangays = useCallback(() => {
-    setBarangaysLoading(true);
-    setBarangaysError(null);
-    setBarangayRetryKey((k) => k + 1);
-  }, []);
-
-  const regionOptions = useMemo(() => toSelectOptions(regions), [regions]);
-  const provinceOptions = useMemo(() => toSelectOptions(provinces), [provinces]);
-  const cityOptions = useMemo(() => toSelectOptions(cities), [cities]);
-  const barangayOptions = useMemo(() => toSelectOptions(barangays), [barangays]);
-
-  const composedAddressPreview = useMemo(() => {
-    if (manualAddressMode || !selectedRegion) {
-      return '';
-    }
-    return composePhilippineAddress({
-      streetAddress,
-      barangay: selectedBarangay?.name ?? '',
-      city: selectedCity?.name ?? '',
-      province: hasProvinces ? (selectedProvince?.name ?? '') : '',
-      region: selectedRegion.name,
-    });
-  }, [
-    manualAddressMode,
-    streetAddress,
-    selectedBarangay,
-    selectedCity,
-    selectedProvince,
-    selectedRegion,
-    hasProvinces,
-  ]);
+  }
 
   async function handleSubmit() {
     setErrorMessage(null);
+
+    if (!botVerification) {
+      setErrorMessage(
+        'Please complete the "I am not a robot" verification at the top of this form first.'
+      );
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
 
     if (fullName.trim().length < 2) {
       setErrorMessage('Please enter your full name (at least 2 characters).');
@@ -370,41 +129,10 @@ export default function RegisterScreen() {
       return;
     }
 
-    let finalAddress = '';
-    if (manualAddressMode) {
-      finalAddress = manualAddress.trim();
-      if (finalAddress.length < 5) {
-        setErrorMessage('Please enter your complete barangay address (at least 5 characters).');
-        return;
-      }
-    } else {
-      if (!selectedRegion) {
-        setErrorMessage('Please select your Region.');
-        return;
-      }
-      if (hasProvinces && !selectedProvince) {
-        setErrorMessage('Please select your Province.');
-        return;
-      }
-      if (!selectedCity) {
-        setErrorMessage('Please select your City or Municipality.');
-        return;
-      }
-      if (!selectedBarangay) {
-        setErrorMessage('Please select your Barangay.');
-        return;
-      }
-      if (streetAddress.trim().length < 2) {
-        setErrorMessage('Please enter your house/unit number, street, or purok.');
-        return;
-      }
-      finalAddress = composePhilippineAddress({
-        streetAddress,
-        barangay: selectedBarangay.name,
-        city: selectedCity.name,
-        province: hasProvinces ? selectedProvince?.name : undefined,
-        region: selectedRegion.name,
-      });
+    const resolvedAddress = validateAndResolvePhilippineAddress(addressValue);
+    if (!resolvedAddress.ok) {
+      setErrorMessage(resolvedAddress.error);
+      return;
     }
 
     if (password.length < 8) {
@@ -435,17 +163,13 @@ export default function RegisterScreen() {
         email,
         password,
         fullName,
-        address: finalAddress,
+        address: resolvedAddress.address,
         contactNumber,
-        barangayCode: manualAddressMode ? null : (selectedBarangay?.code ?? null),
-        barangayName: manualAddressMode ? undefined : selectedBarangay?.name,
-        cityMunicipality: manualAddressMode ? undefined : selectedCity?.name,
-        province: manualAddressMode
-          ? undefined
-          : hasProvinces
-            ? selectedProvince?.name
-            : undefined,
-        region: manualAddressMode ? undefined : selectedRegion?.name,
+        barangayCode: resolvedAddress.barangayCode,
+        barangayName: resolvedAddress.barangayName,
+        cityMunicipality: resolvedAddress.cityMunicipality,
+        province: resolvedAddress.province,
+        region: resolvedAddress.region,
         privacyConsentAccepted,
         termsAccepted,
       });
@@ -456,6 +180,8 @@ export default function RegisterScreen() {
       // If email confirmation is disabled, AuthContext updates session/profile and
       // Stack.Protected routes directly to the resident dashboard.
     } catch (error) {
+      setBotVerification(null);
+      setBotResetKey((k) => k + 1);
       setErrorMessage(toServiceError(error, 'Unable to complete registration.').message);
     } finally {
       setSubmitting(false);
@@ -468,6 +194,7 @@ export default function RegisterScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
+        ref={scrollRef}
         className="flex-1"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
@@ -547,6 +274,38 @@ export default function RegisterScreen() {
               {configError ? <Banner tone="warning" message={configError} /> : null}
               {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
+              {/* Human verification + Social OAuth */}
+              <View className="gap-4">
+                <BotProtectionField
+                  key={botResetKey}
+                  disabled={isBusy || Boolean(configError)}
+                  verifiedToken={botVerification?.verifiedToken ?? null}
+                  expiresAt={botVerification?.expiresAt ?? null}
+                  onVerified={setBotVerification}
+                  onReset={handleResetBotCheck}
+                />
+
+                <SocialAuthButtons
+                  mode="signup"
+                  disabled={Boolean(configError) || submitting || !isHumanVerified}
+                  loadingProvider={oauthProvider}
+                  onPressProvider={(provider) => void handleOAuthSignUp(provider)}
+                  helperText={
+                    isHumanVerified
+                      ? 'Signing up with Google will still ask you to enter your resident details, barangay address, and RA 10173 consent on the next step.'
+                      : 'Complete Bot Protection above first to unlock Google or Email registration.'
+                  }
+                />
+
+                <View className="flex-row items-center gap-3 pt-1">
+                  <View className="h-[1px] flex-1 bg-border" />
+                  <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                    or register with email &amp; password
+                  </Text>
+                  <View className="h-[1px] flex-1 bg-border" />
+                </View>
+              </View>
+
               {/* Form sections */}
               <View className="gap-6">
                 {/* 1. Personal Details */}
@@ -558,7 +317,7 @@ export default function RegisterScreen() {
                   <View
                     className={`rounded-2xl border bg-surface-input px-4 py-3 ${
                       focusedField === 'fullName' ? 'border-primary' : 'border-transparent'
-                    } ${submitting ? 'opacity-70' : ''}`}
+                    } ${isBusy ? 'opacity-70' : ''}`}
                   >
                     <Text className="text-xs font-semibold text-primary">Full name</Text>
                     <TextInput
@@ -569,7 +328,7 @@ export default function RegisterScreen() {
                       autoCapitalize="words"
                       autoComplete="name"
                       maxLength={120}
-                      editable={!submitting}
+                      editable={!isBusy}
                       onFocus={() => setFocusedField('fullName')}
                       onBlur={() => setFocusedField(null)}
                       className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
@@ -580,7 +339,7 @@ export default function RegisterScreen() {
                   <View
                     className={`rounded-2xl border bg-surface-input px-4 py-3 ${
                       focusedField === 'email' ? 'border-primary' : 'border-transparent'
-                    } ${submitting ? 'opacity-70' : ''}`}
+                    } ${isBusy ? 'opacity-70' : ''}`}
                   >
                     <Text className="text-xs font-semibold text-primary">Email address</Text>
                     <TextInput
@@ -591,7 +350,7 @@ export default function RegisterScreen() {
                       keyboardType="email-address"
                       autoCapitalize="none"
                       autoComplete="email"
-                      editable={!submitting}
+                      editable={!isBusy}
                       onFocus={() => setFocusedField('email')}
                       onBlur={() => setFocusedField(null)}
                       className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
@@ -603,7 +362,7 @@ export default function RegisterScreen() {
                     <View
                       className={`rounded-2xl border bg-surface-input px-4 py-3 ${
                         focusedField === 'contact' ? 'border-primary' : 'border-transparent'
-                      } ${submitting ? 'opacity-70' : ''}`}
+                      } ${isBusy ? 'opacity-70' : ''}`}
                     >
                       <Text className="text-xs font-semibold text-primary">Contact number</Text>
                       <TextInput
@@ -613,7 +372,7 @@ export default function RegisterScreen() {
                         placeholderTextColor={colors.inkSubtle}
                         keyboardType="phone-pad"
                         autoComplete="tel"
-                        editable={!submitting}
+                        editable={!isBusy}
                         onFocus={() => setFocusedField('contact')}
                         onBlur={() => setFocusedField(null)}
                         className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
@@ -627,160 +386,11 @@ export default function RegisterScreen() {
                 </View>
 
                 {/* 2. Philippine Address */}
-                <View className="gap-3">
-                  <View className="flex-row items-center justify-between gap-2">
-                    <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                      Philippine Address
-                    </Text>
-                    <Pressable
-                      onPress={() => setManualAddressMode((prev) => !prev)}
-                      hitSlop={6}
-                      accessibilityRole="button"
-                    >
-                      <Text className="text-xs font-semibold text-primary">
-                        {manualAddressMode
-                          ? 'Use Philippines location selector'
-                          : 'Enter address manually instead'}
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  {manualAddressMode ? (
-                    <View
-                      className={`rounded-2xl border bg-surface-input px-4 py-3 ${
-                        focusedField === 'manualAddress' ? 'border-primary' : 'border-transparent'
-                      } ${submitting ? 'opacity-70' : ''}`}
-                    >
-                      <Text className="text-xs font-semibold text-primary">
-                        Complete barangay address
-                      </Text>
-                      <TextInput
-                        value={manualAddress}
-                        onChangeText={setManualAddress}
-                        placeholder="Blk 4 Lot 12, Purok 3, Barangay, City, Province"
-                        placeholderTextColor={colors.inkSubtle}
-                        multiline
-                        numberOfLines={3}
-                        maxLength={300}
-                        editable={!submitting}
-                        onFocus={() => setFocusedField('manualAddress')}
-                        onBlur={() => setFocusedField(null)}
-                        textAlignVertical="top"
-                        className="mt-1 min-h-[76px] p-0 text-base font-medium text-ink"
-                        accessibilityLabel="Complete barangay address"
-                      />
-                    </View>
-                  ) : (
-                    <>
-                      <SelectField
-                        label="Region"
-                        placeholder="Select Region"
-                        value={selectedRegion?.code ?? null}
-                        displayValue={selectedRegion?.name}
-                        options={regionOptions}
-                        onSelect={handleSelectRegion}
-                        loading={regionsLoading}
-                        disabled={submitting}
-                        error={regionsError}
-                        searchPlaceholder="Search Philippine region..."
-                        onRetry={handleRetryRegions}
-                      />
-
-                      {selectedRegion && hasProvinces ? (
-                        <SelectField
-                          label="Province"
-                          placeholder="Select Province"
-                          value={selectedProvince?.code ?? null}
-                          displayValue={selectedProvince?.name}
-                          options={provinceOptions}
-                          onSelect={handleSelectProvince}
-                          loading={provincesLoading}
-                          disabled={submitting || !selectedRegion || provincesLoading}
-                          error={provincesError}
-                          searchPlaceholder="Search province..."
-                          onRetry={handleRetryProvinces}
-                        />
-                      ) : null}
-
-                      <SelectField
-                        label="City / Municipality"
-                        placeholder={
-                          selectedRegion
-                            ? hasProvinces && !selectedProvince
-                              ? 'Select a Province first'
-                              : 'Select City or Municipality'
-                            : 'Select a Region first'
-                        }
-                        value={selectedCity?.code ?? null}
-                        displayValue={selectedCity?.name}
-                        options={cityOptions}
-                        onSelect={handleSelectCity}
-                        loading={citiesLoading}
-                        disabled={
-                          submitting ||
-                          !selectedRegion ||
-                          provincesLoading ||
-                          (hasProvinces && !selectedProvince)
-                        }
-                        error={citiesError}
-                        searchPlaceholder="Search city or municipality..."
-                        onRetry={handleRetryCities}
-                      />
-
-                      <SelectField
-                        label="Barangay"
-                        placeholder={
-                          selectedCity ? 'Select Barangay' : 'Select a City / Municipality first'
-                        }
-                        value={selectedBarangay?.code ?? null}
-                        displayValue={selectedBarangay?.name}
-                        options={barangayOptions}
-                        onSelect={handleSelectBarangay}
-                        loading={barangaysLoading}
-                        disabled={submitting || !selectedCity}
-                        error={barangaysError}
-                        searchPlaceholder="Search barangay..."
-                        onRetry={handleRetryBarangays}
-                      />
-
-                      <View
-                        className={`rounded-2xl border bg-surface-input px-4 py-3 ${
-                          focusedField === 'street' ? 'border-primary' : 'border-transparent'
-                        } ${submitting ? 'opacity-70' : ''}`}
-                      >
-                        <Text className="text-xs font-semibold text-primary">
-                          House / Unit No., Street, Purok / Subdivision
-                        </Text>
-                        <TextInput
-                          value={streetAddress}
-                          onChangeText={setStreetAddress}
-                          placeholder="e.g. Blk 4 Lot 12, Purok 3, Rizal St."
-                          placeholderTextColor={colors.inkSubtle}
-                          maxLength={140}
-                          editable={!submitting}
-                          onFocus={() => setFocusedField('street')}
-                          onBlur={() => setFocusedField(null)}
-                          className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
-                          accessibilityLabel="House number, street, or purok"
-                        />
-                      </View>
-
-                      {composedAddressPreview ? (
-                        <View className="flex-row items-start gap-2 rounded-xl bg-surface-muted px-3.5 py-2.5">
-                          <MaterialIcons
-                            name="location-on"
-                            size={16}
-                            color={colors.primary}
-                            style={{ marginTop: 2 }}
-                          />
-                          <Text className="flex-1 text-xs leading-4 text-ink-muted">
-                            {composedAddressPreview}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </>
-                  )}
-                </View>
+                <PhilippineAddressFields
+                  value={addressValue}
+                  onChange={setAddressValue}
+                  disabled={isBusy}
+                />
 
                 {/* 3. Account Security */}
                 <View className="gap-3">
@@ -791,7 +401,7 @@ export default function RegisterScreen() {
                   <View
                     className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
                       focusedField === 'password' ? 'border-primary' : 'border-transparent'
-                    } ${submitting ? 'opacity-70' : ''}`}
+                    } ${isBusy ? 'opacity-70' : ''}`}
                   >
                     <View className="flex-1">
                       <Text className="text-xs font-semibold text-primary">Password</Text>
@@ -803,7 +413,7 @@ export default function RegisterScreen() {
                         secureTextEntry={passwordHidden}
                         autoCapitalize="none"
                         autoComplete="new-password"
-                        editable={!submitting}
+                        editable={!isBusy}
                         onFocus={() => setFocusedField('password')}
                         onBlur={() => setFocusedField(null)}
                         className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
@@ -828,7 +438,7 @@ export default function RegisterScreen() {
                   <View
                     className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
                       focusedField === 'confirmPassword' ? 'border-primary' : 'border-transparent'
-                    } ${submitting ? 'opacity-70' : ''}`}
+                    } ${isBusy ? 'opacity-70' : ''}`}
                   >
                     <View className="flex-1">
                       <Text className="text-xs font-semibold text-primary">Confirm password</Text>
@@ -840,7 +450,7 @@ export default function RegisterScreen() {
                         secureTextEntry={confirmHidden}
                         autoCapitalize="none"
                         autoComplete="new-password"
-                        editable={!submitting}
+                        editable={!isBusy}
                         onFocus={() => setFocusedField('confirmPassword')}
                         onBlur={() => setFocusedField(null)}
                         className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
@@ -872,7 +482,7 @@ export default function RegisterScreen() {
                   <View className="flex-row items-start gap-3 rounded-2xl bg-surface-input p-4">
                     <Pressable
                       onPress={() => setPrivacyConsentAccepted((prev) => !prev)}
-                      disabled={submitting}
+                      disabled={isBusy}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: privacyConsentAccepted }}
                       accessibilityLabel="I consent to the processing of my personal data under RA 10173"
@@ -907,7 +517,7 @@ export default function RegisterScreen() {
                   <View className="flex-row items-start gap-3 rounded-2xl bg-surface-input p-4">
                     <Pressable
                       onPress={() => setTermsAccepted((prev) => !prev)}
-                      disabled={submitting}
+                      disabled={isBusy}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: termsAccepted }}
                       accessibilityLabel="I agree to the DocuDash Terms and Conditions"
@@ -938,18 +548,18 @@ export default function RegisterScreen() {
               <View className="gap-4 pt-2">
                 <Pressable
                   onPress={() => void handleSubmit()}
-                  disabled={Boolean(configError) || submitting}
+                  disabled={Boolean(configError) || isBusy}
                   accessibilityRole="button"
                   accessibilityLabel="Create Account"
                   accessibilityState={{
-                    disabled: Boolean(configError) || submitting,
+                    disabled: Boolean(configError) || isBusy,
                     busy: submitting,
                   }}
                   className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
                     configError ? 'opacity-45' : ''
                   }`}
                   style={({ pressed }) =>
-                    pressed && !configError && !submitting ? { opacity: 0.9 } : undefined
+                    pressed && !configError && !isBusy ? { opacity: 0.9 } : undefined
                   }
                 >
                   {submitting ? (

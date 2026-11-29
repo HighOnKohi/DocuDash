@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import {
+  completeOAuthProfile,
   deleteAccount as deleteAccountService,
   getCurrentProfile,
   getSession,
@@ -21,15 +22,18 @@ import {
   logout,
   onAuthStateChange,
   register,
+  signInWithOAuthProvider,
   updateProfile as updateProfileService,
+  type CompleteOAuthProfileInput,
   type LoginInput,
   type LoginResult,
+  type OAuthSignInResult,
   type RegisterInput,
   type RegisterResult,
 } from '@/services/authService';
 import { cancelAllDocuDashNotifications } from '@/services/notificationService';
 import { isSupabaseConfigured, toServiceError } from '@/services/supabase';
-import type { DeleteAccountResponse, Profile, ProfileUpdate } from '@/types/database';
+import type { DeleteAccountResponse, OAuthProvider, Profile, ProfileUpdate } from '@/types/database';
 
 export interface AuthContextValue {
   session: Session | null;
@@ -37,6 +41,7 @@ export interface AuthContextValue {
   profile: Profile | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  needsProfileOnboarding: boolean;
   isPasswordRecovery: boolean;
   isAppManager: boolean;
   isStaff: boolean;
@@ -44,6 +49,11 @@ export interface AuthContextValue {
   configError: string | null;
   signIn: (input: LoginInput) => Promise<LoginResult>;
   signUp: (input: RegisterInput) => Promise<RegisterResult>;
+  signInWithOAuth: (provider: OAuthProvider) => Promise<OAuthSignInResult>;
+  syncOAuthSession: (
+    nextSession: Session
+  ) => Promise<{ profile: Profile | null; isAppManager: boolean }>;
+  completeOAuthOnboarding: (input: CompleteOAuthProfileInput) => Promise<Profile>;
   signOut: () => Promise<void>;
   deleteAccount: (confirmation: string) => Promise<DeleteAccountResponse>;
   refreshProfile: () => Promise<Profile | null>;
@@ -85,14 +95,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    setSession(nextSession);
-
     try {
       const loadedProfile = await getCurrentProfile(nextSession.user.id);
       if (syncCounterRef.current !== requestId) return;
+      setSession(nextSession);
       setProfile(loadedProfile);
     } catch {
       if (syncCounterRef.current !== requestId) return;
+      setSession(nextSession);
       setProfile(null);
     } finally {
       if (syncCounterRef.current === requestId) {
@@ -144,13 +154,59 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return result;
   }, []);
 
-  const signUp = useCallback(async (input: RegisterInput): Promise<RegisterResult> => {
-    const result = await register(input);
-    if (result.session) {
-      await loadSessionAndProfile(result.session);
-    }
-    return result;
-  }, [loadSessionAndProfile]);
+  const signUp = useCallback(
+    async (input: RegisterInput): Promise<RegisterResult> => {
+      const result = await register(input);
+      if (result.session) {
+        await loadSessionAndProfile(result.session);
+      }
+      return result;
+    },
+    [loadSessionAndProfile]
+  );
+
+  const signInWithOAuth = useCallback(
+    async (provider: OAuthProvider): Promise<OAuthSignInResult> => {
+      const result = await signInWithOAuthProvider(provider);
+      if (result.status === 'authenticated') {
+        syncCounterRef.current += 1;
+        setSession(result.session);
+        setProfile(result.profile);
+        setIsLoading(false);
+      }
+      return result;
+    },
+    []
+  );
+
+  const syncOAuthSession = useCallback(
+    async (
+      nextSession: Session
+    ): Promise<{ profile: Profile | null; isAppManager: boolean }> => {
+      const requestId = ++syncCounterRef.current;
+      const loadedProfile = await getCurrentProfile(nextSession.user.id);
+      if (syncCounterRef.current === requestId) {
+        setSession(nextSession);
+        setProfile(loadedProfile);
+        setIsLoading(false);
+      }
+      return {
+        profile: loadedProfile,
+        isAppManager: isAppManagerEmail(nextSession.user.email),
+      };
+    },
+    []
+  );
+
+  const completeOAuthOnboarding = useCallback(
+    async (input: CompleteOAuthProfileInput): Promise<Profile> => {
+      const created = await completeOAuthProfile(input);
+      syncCounterRef.current += 1;
+      setProfile(created);
+      return created;
+    },
+    []
+  );
 
   const signOut = useCallback(async (): Promise<void> => {
     await logout();
@@ -203,6 +259,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const user = session?.user ?? null;
   const isAppManager = Boolean(session && user && isAppManagerEmail(user.email));
   const isAuthenticated = Boolean(session && user && (profile || isAppManager));
+  const needsProfileOnboarding = Boolean(session && user && !profile && !isAppManager);
   const isStaff = !isAppManager && isStaffRole(profile?.role);
   const isAdmin = !isAppManager && isAdminRole(profile?.role);
 
@@ -214,6 +271,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         profile,
         isLoading,
         isAuthenticated,
+        needsProfileOnboarding,
         isPasswordRecovery,
         isAppManager,
         isStaff,
@@ -221,6 +279,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
         configError,
         signIn,
         signUp,
+        signInWithOAuth,
+        syncOAuthSession,
+        completeOAuthOnboarding,
         signOut,
         deleteAccount,
         refreshProfile,

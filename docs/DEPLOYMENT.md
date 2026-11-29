@@ -7,17 +7,27 @@ This guide covers deploying DocuDash to **Supabase** (database, Auth, private St
 ## 1. Supabase Project Setup
 
 1. Create a new project at [supabase.com](https://supabase.com) (recommended region: **Southeast Asia — Singapore** for lowest latency to the Philippines).
-2. Open the **SQL Editor** and run the 4 migrations in order:
+2. Open the **SQL Editor** and run the migrations in order:
    1. `supabase/migrations/001_schema.sql`
    2. `supabase/migrations/002_rls_policies.sql`
    3. `supabase/migrations/003_rpc_functions.sql`
    4. `supabase/migrations/004_storage.sql`
+   5. `supabase/migrations/005_barangays_and_payments.sql`
+   6. `supabase/migrations/006_push_tokens.sql`
+   7. `supabase/migrations/008_oauth_profile_onboarding.sql`
 3. Verify the setup:
    - **Table Editor:** `document_types` contains the 4 seeded barangay documents; RLS is enabled on all 6 tables.
    - **Storage:** `requirements` bucket exists and is marked **Private** (`public = false`).
    - **Database → Replication / Publications:** `supabase_realtime` includes `public.requests` and `public.pickup_slots`.
-4. **Authentication Settings:**
-   - Under **Authentication → URL Configuration**, set **Site URL** to `https://docu-dash-ph.vercel.app` and add `https://docu-dash-ph.vercel.app/**` (plus local/preview URLs such as `http://localhost:8081/**`) under **Redirect URLs**.
+4. **Authentication Settings & Google OAuth:**
+   - Under **Authentication → URL Configuration**, set **Site URL** to `https://docu-dash-ph.vercel.app` and add these **Redirect URLs**:
+     - `https://docu-dash-ph.vercel.app/auth-callback`
+     - `https://docu-dash-ph.vercel.app/**`
+     - `docudash://auth-callback`
+     - `http://localhost:8081/auth-callback` (for local Expo Web development)
+   - Under **Authentication → Sign In / Providers**:
+     - **Google:** Enable Google provider with your Google Cloud OAuth 2.0 Client ID & Client Secret, and add Supabase's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) to Google Cloud Authorized Redirect URIs.
+   - First-time Google sign-ups are automatically directed to `/complete-profile` to submit their full name, Philippine contact number, PSGC barangay address, and explicit RA 10173 Data Privacy consent before entering the resident portal.
    - *(Optional)* Under **Authentication → SMTP Settings**, configure Resend Custom SMTP (`smtp.resend.com`, port `465` SSL or `587` STARTTLS, username `resend`, password = your sending-only `RESEND_API_KEY`) once you have a verified domain. Without a custom domain, keep Supabase's default mailer or disable email confirmation during development.
 5. **Promote the First Admin Account:**
    Signup always creates `role = 'resident'`. Register your initial admin user in the app, copy their UUID from **Authentication → Users**, and run once in the SQL Editor:
@@ -76,6 +86,8 @@ The Expo app and `api/` live at the **repository root** (`./`).
    - `NOTIFICATION_FROM_EMAIL` *(optional)* — Verified sender or `DocuDash <onboarding@resend.dev>`
    - `RESEND_TEMPLATE_ID` *(optional)* — Published template ID or `docudash-status-update`
    - `CRON_SECRET` *(optional)* — Shared secret for scheduled RA 10173 retention purge jobs
+   - `BOT_CHALLENGE_SECRET` *(optional)* — Dedicated HMAC-SHA256 secret for `/api/bot-challenge` (defaults to `CRON_SECRET` or `SUPABASE_SERVICE_ROLE_KEY` when unset)
+   - `TURNSTILE_SECRET_KEY` *(optional)* — Cloudflare Turnstile secret key paired with `EXPO_PUBLIC_TURNSTILE_SITE_KEY` (when both are set, DocuDash renders the live Cloudflare Turnstile widget on Web and uses the built-in HMAC server challenge on Android/iOS)
 
 4. Deploy and verify:
    - Visit `https://docu-dash-ph.vercel.app` (or your custom domain `https://www.docudash-ph.online/`); confirm landing page, login, registration, and staff portal load cleanly.

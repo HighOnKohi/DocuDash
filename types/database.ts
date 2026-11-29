@@ -523,6 +523,20 @@ export interface Database {
         };
         Returns: Database['public']['Tables']['requests']['Row'];
       };
+      complete_oauth_profile: {
+        Args: {
+          p_full_name: string;
+          p_address: string;
+          p_contact_number: string;
+          p_barangay_code?: string | null;
+          p_barangay_name?: string | null;
+          p_city_municipality?: string | null;
+          p_province?: string | null;
+          p_region?: string | null;
+          p_privacy_consent_accepted: boolean;
+        };
+        Returns: Database['public']['Tables']['profiles']['Row'];
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -773,6 +787,37 @@ export interface AppManagerActionResponse {
   purgeResult?: PurgeAttachmentsResponse;
   deletedRequestsCount?: number;
   deletedAttachmentsCount?: number;
+}
+
+/** Supported third-party OAuth identity providers. */
+export type OAuthProvider = 'google';
+
+/** Challenge returned by Vercel `GET /api/bot-challenge`. */
+export interface BotChallengeResponse {
+  ok: true;
+  challengeId: string;
+  prompt: string;
+  hint: string;
+  inputMode: 'numeric' | 'text';
+  token: string;
+  minDurationMs: number;
+  expiresAt: string;
+  turnstileSiteKey: string | null;
+}
+
+/** Payload sent to Vercel `POST /api/bot-challenge`. */
+export interface BotVerifyPayload {
+  token?: string;
+  answer?: string;
+  honeypot?: string;
+  turnstileToken?: string;
+}
+
+/** Proof token returned by Vercel `POST /api/bot-challenge`. */
+export interface BotVerifyResponse {
+  ok: true;
+  verifiedToken: string;
+  expiresAt: string;
 }
 
 /** Standard error response returned by Vercel `/api/*` endpoints. */

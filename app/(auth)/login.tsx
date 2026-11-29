@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Link, router } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -16,17 +16,20 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
+import { BotProtectionField } from '@/components/BotProtectionField';
 import { Button } from '@/components/Button';
 import { SettingsButton } from '@/components/SettingsModal';
+import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { sendPasswordReset } from '@/services/authService';
 import { toServiceError } from '@/services/supabase';
+import type { BotVerifyResponse, OAuthProvider } from '@/types/database';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
-  const { signIn, configError } = useAuth();
+  const { signIn, signInWithOAuth, configError } = useAuth();
   const { colors, themeVars } = useTheme();
 
   const [email, setEmail] = useState('');
@@ -34,7 +37,11 @@ export default function LoginScreen() {
   const [passwordHidden, setPasswordHidden] = useState(true);
   const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [oauthProvider, setOauthProvider] = useState<OAuthProvider | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [botVerification, setBotVerification] = useState<BotVerifyResponse | null>(null);
+  const [botResetKey, setBotResetKey] = useState(0);
 
   const [resetVisible, setResetVisible] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
@@ -44,7 +51,13 @@ export default function LoginScreen() {
     message: string;
   } | null>(null);
 
-  const canSubmit = Boolean(email.trim() && password && !configError && !submitting);
+  const isBusy = submitting || oauthProvider !== null;
+  const isHumanVerified = Boolean(botVerification);
+  const canSubmit = Boolean(email.trim() && password && isHumanVerified && !configError && !isBusy);
+
+  const handleResetBotCheck = useCallback(() => {
+    setBotVerification(null);
+  }, []);
 
   async function handleSubmit() {
     setErrorMessage(null);
@@ -54,16 +67,49 @@ export default function LoginScreen() {
       return;
     }
 
+    if (!botVerification) {
+      setErrorMessage('Please complete the "I am not a robot" security check before signing in.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       await signIn({ email, password });
       // Root layout's Stack.Protected redirects automatically based on profile.role.
     } catch (error) {
+      setBotVerification(null);
+      setBotResetKey((k) => k + 1);
       setErrorMessage(
         toServiceError(error, 'Unable to sign in. Please check your credentials.').message
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleOAuthLogin(provider: OAuthProvider) {
+    setErrorMessage(null);
+
+    if (!botVerification) {
+      setErrorMessage(
+        'Please complete the "I am not a robot" security check before continuing with Google.'
+      );
+      return;
+    }
+
+    setOauthProvider(provider);
+    try {
+      const result = await signInWithOAuth(provider);
+      if (result.status === 'cancelled') {
+        setOauthProvider(null);
+      }
+      // On web, browser redirects to /auth-callback; on native, AuthContext updates session.
+    } catch (error) {
+      setBotVerification(null);
+      setBotResetKey((k) => k + 1);
+      setErrorMessage(toServiceError(error, 'Unable to sign in with Google.').message);
+    } finally {
+      setOauthProvider(null);
     }
   }
 
@@ -227,20 +273,20 @@ export default function LoginScreen() {
               >
                 <Text className="text-sm font-semibold text-primary">Forgot your password?</Text>
               </Pressable>
+
+              <BotProtectionField
+                key={botResetKey}
+                disabled={isBusy || Boolean(configError)}
+                verifiedToken={botVerification?.verifiedToken ?? null}
+                expiresAt={botVerification?.expiresAt ?? null}
+                onVerified={setBotVerification}
+                onReset={handleResetBotCheck}
+              />
             </View>
           </View>
 
           {/* Bottom-anchored CTA */}
           <View className="gap-4 pt-4">
-            <View className="flex-row items-center justify-center gap-1.5">
-              <Text className="text-sm text-ink-muted">New resident?</Text>
-              <Link href="/(auth)/register" asChild>
-                <Pressable hitSlop={8}>
-                  <Text className="text-sm font-semibold text-primary">Create an account</Text>
-                </Pressable>
-              </Link>
-            </View>
-
             <Pressable
               onPress={() => void handleSubmit()}
               disabled={!canSubmit}
@@ -258,6 +304,35 @@ export default function LoginScreen() {
                 <Text className="text-base font-bold text-white">Sign In</Text>
               )}
             </Pressable>
+
+            <View className="flex-row items-center gap-3">
+              <View className="h-[1px] flex-1 bg-border" />
+              <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                or continue with
+              </Text>
+              <View className="h-[1px] flex-1 bg-border" />
+            </View>
+
+            <SocialAuthButtons
+              mode="signin"
+              disabled={Boolean(configError) || submitting || !isHumanVerified}
+              loadingProvider={oauthProvider}
+              onPressProvider={(provider) => void handleOAuthLogin(provider)}
+              helperText={
+                !isHumanVerified
+                  ? 'Complete Bot Protection above to unlock Sign In and Google.'
+                  : undefined
+              }
+            />
+
+            <View className="flex-row items-center justify-center gap-1.5 pt-1">
+              <Text className="text-sm text-ink-muted">New resident?</Text>
+              <Link href="/(auth)/register" asChild>
+                <Pressable hitSlop={8}>
+                  <Text className="text-sm font-semibold text-primary">Create an account</Text>
+                </Pressable>
+              </Link>
+            </View>
 
             <Pressable
               onPress={() => router.push('/(auth)/barangay-admin-request')}

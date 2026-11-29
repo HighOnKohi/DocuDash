@@ -406,23 +406,21 @@ function renderBarangayAdminApprovalHtml(params: BarangayAdminCredentialsEmailPa
             <div style="font-size:14px;font-weight:600;color:#0F172A;margin-bottom:12px;">${officeTitle}</div>
             <div style="font-size:12px;color:#64748B;margin-bottom:2px;">Login Email</div>
             <div style="font-size:14px;font-weight:600;color:#0F172A;margin-bottom:${params.temporaryPassword ? '12px' : '12px'};">${esc(params.to)}</div>
-            ${
-              params.temporaryPassword
-                ? `<div style="font-size:12px;color:#64748B;margin-bottom:4px;">Temporary Password</div>
+            ${params.temporaryPassword
+      ? `<div style="font-size:12px;color:#64748B;margin-bottom:4px;">Temporary Password</div>
                    <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:16px;font-weight:700;letter-spacing:0.04em;color:#01227F;background-color:#EEF2FF;border:1px solid #C7D2FE;border-radius:6px;padding:10px 12px;margin-bottom:12px;">${esc(params.temporaryPassword)}</div>`
-                : `<div style="font-size:12px;color:#64748B;margin-bottom:2px;">Account Status</div>
+      : `<div style="font-size:12px;color:#64748B;margin-bottom:2px;">Account Status</div>
                    <div style="font-size:14px;font-weight:600;color:#047857;margin-bottom:12px;">Existing DocuDash account promoted to Barangay Admin (use your existing password)</div>`
-            }
+    }
             <div style="font-size:12px;color:#64748B;margin-bottom:2px;">Login Portal</div>
             <div style="font-size:13px;color:#01227F;word-break:break-all;"><a href="${esc(loginUrl)}" style="color:#01227F;font-weight:600;text-decoration:none;">${esc(loginUrl)}</a></div>
           </div>
 
           <p style="font-size:13px;line-height:1.6;color:${params.temporaryPassword ? '#B45309' : '#475569'};margin:0;">
-            ${
-              params.temporaryPassword
-                ? '<strong>Important:</strong> Please change this temporary password immediately after signing in under <strong>Barangay Office → Account Security</strong> or <strong>Settings → Change Password</strong>.'
-                : 'Sign in with your existing password to configure your Barangay Hall map pin, pickup schedules, and official GCash payment QR code.'
-            }
+            ${params.temporaryPassword
+      ? '<strong>Important:</strong> Please change this temporary password immediately after signing in under <strong>Barangay Office → Account Security</strong> or <strong>Settings → Change Password</strong>.'
+      : 'Sign in with your existing password to configure your Barangay Hall map pin, pickup schedules, and official GCash payment QR code.'
+    }
           </p>
         </div>
       </div>

@@ -1,16 +1,20 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
-import { useState, type ComponentProps } from 'react';
-import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
+import { BotProtectionField } from '@/components/BotProtectionField';
 import { PrivacyPolicyModal } from '@/components/PrivacyPolicyModal';
 import { SettingsButton } from '@/components/SettingsModal';
+import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
 import { TermsModal } from '@/components/TermsModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { toServiceError } from '@/services/supabase';
+import type { BotVerifyResponse, OAuthProvider } from '@/types/database';
 
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
@@ -27,10 +31,57 @@ const HIGHLIGHTS: { icon: MaterialIconName; label: string }[] = [
  */
 export default function WelcomeScreen() {
   const insets = useSafeAreaInsets();
-  const { configError } = useAuth();
-  const { colors } = useTheme();
+  const { configError, signInWithOAuth } = useAuth();
+  const { colors, themeVars } = useTheme();
   const [privacyVisible, setPrivacyVisible] = useState(false);
   const [termsVisible, setTermsVisible] = useState(false);
+
+  const [googleModalVisible, setGoogleModalVisible] = useState(false);
+  const [botVerification, setBotVerification] = useState<BotVerifyResponse | null>(null);
+  const [botResetKey, setBotResetKey] = useState(0);
+  const [oauthLoadingProvider, setOauthLoadingProvider] = useState<OAuthProvider | null>(null);
+  const [oauthError, setOauthError] = useState<string | null>(null);
+
+  const handleResetBotCheck = useCallback(() => {
+    setBotVerification(null);
+  }, []);
+
+  function handleOpenGoogleModal() {
+    setOauthError(null);
+    setBotVerification(null);
+    setBotResetKey((k) => k + 1);
+    setGoogleModalVisible(true);
+  }
+
+  function handleCloseGoogleModal() {
+    if (oauthLoadingProvider) return;
+    setGoogleModalVisible(false);
+    setOauthError(null);
+    setBotVerification(null);
+  }
+
+  async function handleStartGoogleOAuth(verified: BotVerifyResponse) {
+    setBotVerification(verified);
+    setOauthError(null);
+    setOauthLoadingProvider('google');
+    try {
+      const result = await signInWithOAuth('google');
+      if (result.status === 'cancelled') {
+        setGoogleModalVisible(false);
+        setBotVerification(null);
+        setBotResetKey((k) => k + 1);
+      } else if (result.status === 'authenticated') {
+        setGoogleModalVisible(false);
+      }
+      // On web, browser redirects to /auth-callback.
+    } catch (error) {
+      setBotVerification(null);
+      setBotResetKey((k) => k + 1);
+      setOauthError(toServiceError(error, 'Unable to continue with Google.').message);
+    } finally {
+      setOauthLoadingProvider(null);
+    }
+  }
 
   return (
     <ScrollView
@@ -114,6 +165,22 @@ export default function WelcomeScreen() {
             <Text className="text-base font-semibold text-ink">Create Resident Account</Text>
           </Pressable>
 
+          <View className="flex-row items-center gap-3 py-0.5">
+            <View className="h-[1px] flex-1 bg-border" />
+            <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+              or
+            </Text>
+            <View className="h-[1px] flex-1 bg-border" />
+          </View>
+
+          <SocialAuthButtons
+            mode="signin"
+            disabled={Boolean(configError)}
+            loadingProvider={oauthLoadingProvider}
+            onPressProvider={() => handleOpenGoogleModal()}
+            helperText="New Google users will still complete resident details & RA 10173 consent next."
+          />
+
           <Pressable
             onPress={() => router.push('/(auth)/barangay-admin-request')}
             accessibilityRole="button"
@@ -155,6 +222,62 @@ export default function WelcomeScreen() {
 
       <PrivacyPolicyModal visible={privacyVisible} onClose={() => setPrivacyVisible(false)} />
       <TermsModal visible={termsVisible} onClose={() => setTermsVisible(false)} />
+
+      {/* Human verification gate before launching Google OAuth from Welcome */}
+      <Modal
+        visible={googleModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCloseGoogleModal}
+      >
+        <View
+          style={themeVars}
+          className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
+        >
+          <View className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-xl">
+            <View className="mb-3 flex-row items-start justify-between gap-2">
+              <View className="flex-1 gap-0.5">
+                <Text className="text-lg font-bold text-ink">Continue with Google</Text>
+                <Text className="text-xs leading-4 text-ink-muted">
+                  Complete human verification first to sign in or register with Google.
+                </Text>
+              </View>
+              <Pressable
+                onPress={handleCloseGoogleModal}
+                disabled={oauthLoadingProvider !== null}
+                accessibilityRole="button"
+                accessibilityLabel="Close Google verification"
+                hitSlop={8}
+                className="rounded-full p-1"
+              >
+                <MaterialIcons name="close" size={20} color={colors.inkMuted} />
+              </Pressable>
+            </View>
+
+            <View className="gap-3.5">
+              {oauthError ? <Banner tone="error" message={oauthError} /> : null}
+
+              <BotProtectionField
+                key={botResetKey}
+                disabled={Boolean(configError) || oauthLoadingProvider !== null}
+                verifiedToken={botVerification?.verifiedToken ?? null}
+                expiresAt={botVerification?.expiresAt ?? null}
+                onVerified={(verified) => void handleStartGoogleOAuth(verified)}
+                onReset={handleResetBotCheck}
+              />
+
+              {oauthLoadingProvider === 'google' ? (
+                <View className="flex-row items-center justify-center gap-2 rounded-xl bg-surface-input px-4 py-3">
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text className="text-sm font-semibold text-ink">
+                    Redirecting to Google...
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

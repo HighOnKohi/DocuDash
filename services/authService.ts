@@ -1,6 +1,15 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
 
-import type { DeleteAccountResponse, Profile, ProfileUpdate, UserRole } from '@/types/database';
+import type {
+  DeleteAccountResponse,
+  OAuthProvider,
+  Profile,
+  ProfileUpdate,
+  UserRole,
+} from '@/types/database';
 
 import {
   callApi,
@@ -10,6 +19,12 @@ import {
   ServiceError,
   toServiceError,
 } from './supabase';
+
+try {
+  WebBrowser.maybeCompleteAuthSession();
+} catch {
+  // Ignore when invoked outside browser/native runtime contexts.
+}
 
 export interface RegisterInput {
   email: string;
@@ -46,6 +61,37 @@ export interface LoginResult {
   profile: Profile | null;
 }
 
+export interface CompleteOAuthProfileInput {
+  fullName: string;
+  address: string;
+  contactNumber: string;
+  barangayCode?: string | null;
+  barangayName?: string;
+  cityMunicipality?: string;
+  province?: string;
+  region?: string;
+  privacyConsentAccepted: boolean;
+  termsAccepted: boolean;
+}
+
+export type OAuthSignInResult =
+  | { status: 'redirecting' }
+  | { status: 'cancelled' }
+  | {
+      status: 'authenticated';
+      session: Session;
+      user: User;
+      profile: Profile | null;
+    };
+
+export interface OAuthCallbackParams {
+  code: string | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  error: string | null;
+  errorDescription: string | null;
+}
+
 const CONTACT_NUMBER_PATTERN = /^\+?[0-9][0-9 -]{6,18}[0-9]$/;
 
 export const APP_MANAGER_EMAIL = 'docudash.app@gmail.com';
@@ -62,12 +108,16 @@ export function isAdminRole(role?: UserRole | null): boolean {
   return role === 'admin';
 }
 
-/**
- * Registers a new resident account. Enforces explicit RA 10173 consent both
- * client-side and via the `on_auth_user_created` Postgres trigger (which also
- * forces `role = 'resident'`).
- */
-export async function register(input: RegisterInput): Promise<RegisterResult> {
+function validateResidentDetailsInput(input: CompleteOAuthProfileInput): {
+  fullName: string;
+  address: string;
+  contactNumber: string;
+  barangayCode: string | null;
+  barangayName: string | null;
+  cityMunicipality: string | null;
+  province: string | null;
+  region: string | null;
+} {
   if (!input.privacyConsentAccepted) {
     throw new ServiceError(
       'You must accept the Data Privacy Act (RA 10173) notice before creating an account.',
@@ -81,19 +131,10 @@ export async function register(input: RegisterInput): Promise<RegisterResult> {
     );
   }
 
-  const email = input.email.trim().toLowerCase();
   const fullName = input.fullName.trim();
   const address = input.address.trim();
   const contactNumber = input.contactNumber.trim();
 
-  if (!email) {
-    throw new ServiceError('Email address is required.', { code: 'invalid_email' });
-  }
-  if (input.password.length < 8) {
-    throw new ServiceError('Password must be at least 8 characters long.', {
-      code: 'weak_password',
-    });
-  }
   if (fullName.length < 2 || fullName.length > 120) {
     throw new ServiceError('Full name must be between 2 and 120 characters.', {
       code: 'invalid_full_name',
@@ -111,6 +152,35 @@ export async function register(input: RegisterInput): Promise<RegisterResult> {
     );
   }
 
+  return {
+    fullName,
+    address,
+    contactNumber,
+    barangayCode: input.barangayCode?.trim() || null,
+    barangayName: input.barangayName?.trim() || null,
+    cityMunicipality: input.cityMunicipality?.trim() || null,
+    province: input.province?.trim() || null,
+    region: input.region?.trim() || null,
+  };
+}
+
+/**
+ * Registers a new resident account. Enforces explicit RA 10173 consent both
+ * client-side and via the `on_auth_user_created` Postgres trigger (which also
+ * forces `role = 'resident'`).
+ */
+export async function register(input: RegisterInput): Promise<RegisterResult> {
+  const email = input.email.trim().toLowerCase();
+  if (!email) {
+    throw new ServiceError('Email address is required.', { code: 'invalid_email' });
+  }
+  if (input.password.length < 8) {
+    throw new ServiceError('Password must be at least 8 characters long.', {
+      code: 'weak_password',
+    });
+  }
+
+  const validated = validateResidentDetailsInput(input);
   const nowIso = new Date().toISOString();
   const supabase = getSupabaseClient();
   const { data, error } = await supabase.auth.signUp({
@@ -119,14 +189,14 @@ export async function register(input: RegisterInput): Promise<RegisterResult> {
     options: {
       emailRedirectTo: `${getAppOrigin()}/login`,
       data: {
-        full_name: fullName,
-        address,
-        contact_number: contactNumber,
-        barangay_code: input.barangayCode?.trim() || null,
-        barangay_name: input.barangayName?.trim() || null,
-        city_municipality: input.cityMunicipality?.trim() || null,
-        province: input.province?.trim() || null,
-        region: input.region?.trim() || null,
+        full_name: validated.fullName,
+        address: validated.address,
+        contact_number: validated.contactNumber,
+        barangay_code: validated.barangayCode,
+        barangay_name: validated.barangayName,
+        city_municipality: validated.cityMunicipality,
+        province: validated.province,
+        region: validated.region,
         privacy_consent_at: nowIso,
         terms_accepted_at: nowIso,
       },
@@ -523,5 +593,245 @@ export function onAuthStateChange(
 
   return () => {
     subscription.unsubscribe();
+  };
+}
+
+/**
+ * Returns the platform-appropriate OAuth redirect URI configured in Supabase Auth.
+ */
+export function getOAuthRedirectUrl(): string {
+  if (Platform.OS === 'web') {
+    return `${getAppOrigin()}/auth-callback`;
+  }
+  return Linking.createURL('auth-callback');
+}
+
+/** Extracts query and fragment parameters from a Supabase OAuth callback URL. */
+export function parseOAuthCallbackParams(url: string): OAuthCallbackParams {
+  const hashIndex = url.indexOf('#');
+  const beforeHash = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  const hashRaw = hashIndex >= 0 ? url.slice(hashIndex + 1) : '';
+  const queryIndex = beforeHash.indexOf('?');
+  const searchRaw = queryIndex >= 0 ? beforeHash.slice(queryIndex + 1) : '';
+
+  const searchParams = new URLSearchParams(searchRaw);
+  const hashParams = new URLSearchParams(hashRaw);
+
+  return {
+    code: searchParams.get('code') ?? hashParams.get('code'),
+    accessToken: searchParams.get('access_token') ?? hashParams.get('access_token'),
+    refreshToken: searchParams.get('refresh_token') ?? hashParams.get('refresh_token'),
+    error: searchParams.get('error') ?? hashParams.get('error'),
+    errorDescription:
+      searchParams.get('error_description') ?? hashParams.get('error_description'),
+  };
+}
+
+/**
+ * Completes a Supabase OAuth redirect (supporting both PKCE `?code=` and
+ * implicit `#access_token=` fragments) without double-exchanging Web sessions.
+ */
+export async function completeOAuthFromUrl(url?: string | null): Promise<Session> {
+  const resolvedUrl =
+    url?.trim() ||
+    (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href
+      ? window.location.href
+      : '');
+
+  const parsed = resolvedUrl
+    ? parseOAuthCallbackParams(resolvedUrl)
+    : {
+        code: null,
+        accessToken: null,
+        refreshToken: null,
+        error: null,
+        errorDescription: null,
+      };
+
+  if (parsed.errorDescription?.trim() || parsed.error?.trim()) {
+    if (parsed.error?.trim().toLowerCase() === 'access_denied') {
+      throw new ServiceError('Social sign-in was cancelled. You can try again anytime.', {
+        code: 'oauth_cancelled',
+      });
+    }
+    throw new ServiceError(
+      parsed.errorDescription?.trim() || parsed.error?.trim() || 'Social sign-in failed.',
+      { code: parsed.error?.trim() || 'oauth_provider_error' }
+    );
+  }
+
+  // Always check whether detectSessionInUrl already stored the session on web.
+  const existing = await getSession();
+  if (existing) {
+    return existing;
+  }
+
+  const supabase = getSupabaseClient();
+
+  if (parsed.code) {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(parsed.code);
+    if (error) {
+      throw toServiceError(error, 'Unable to verify social login code. Please try again.');
+    }
+    if (data.session) {
+      return data.session;
+    }
+  }
+
+  if (parsed.accessToken && parsed.refreshToken) {
+    const { data, error } = await supabase.auth.setSession({
+      access_token: parsed.accessToken,
+      refresh_token: parsed.refreshToken,
+    });
+    if (error) {
+      throw toServiceError(error, 'Unable to start social login session. Please try again.');
+    }
+    if (data.session) {
+      return data.session;
+    }
+  }
+
+  if (Platform.OS === 'web') {
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    const retried = await getSession();
+    if (retried) {
+      return retried;
+    }
+  }
+
+  throw new ServiceError('Unable to complete social sign-in. Please try again.', {
+    code: 'oauth_callback_failed',
+  });
+}
+
+function mapOAuthStartError(error: unknown, _provider: OAuthProvider): ServiceError {
+  const mapped = toServiceError(error, 'Unable to start Google sign-in.');
+  const lower = mapped.message.toLowerCase();
+  if (lower.includes('not enabled') || lower.includes('unsupported provider')) {
+    return new ServiceError(
+      'Google sign-in is not enabled yet in Supabase Authentication Providers.',
+      { code: 'oauth_provider_disabled', status: mapped.status }
+    );
+  }
+  return mapped;
+}
+
+/**
+ * Starts Google OAuth via Supabase Auth across Web, Android, and iOS.
+ */
+export async function signInWithOAuthProvider(
+  provider: OAuthProvider = 'google'
+): Promise<OAuthSignInResult> {
+  const redirectTo = getOAuthRedirectUrl();
+  const isWeb = Platform.OS === 'web';
+  const supabase = getSupabaseClient();
+
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider,
+    options: {
+      redirectTo,
+      skipBrowserRedirect: !isWeb,
+      queryParams: { prompt: 'select_account' },
+    },
+  });
+
+  if (error) {
+    throw mapOAuthStartError(error, provider);
+  }
+
+  if (isWeb) {
+    return { status: 'redirecting' };
+  }
+
+  if (!data?.url) {
+    throw new ServiceError('Authentication provider did not return a sign-in URL.', {
+      code: 'oauth_missing_url',
+    });
+  }
+
+  const browserResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+  if (browserResult.type === 'cancel' || browserResult.type === 'dismiss') {
+    return { status: 'cancelled' };
+  }
+  if (browserResult.type !== 'success' || !browserResult.url) {
+    throw new ServiceError('Social sign-in did not complete. Please try again.', {
+      code: 'oauth_incomplete',
+    });
+  }
+
+  const session = await completeOAuthFromUrl(browserResult.url);
+  const profile = await getCurrentProfile(session.user.id);
+
+  return {
+    status: 'authenticated',
+    session,
+    user: session.user,
+    profile,
+  };
+}
+
+/**
+ * Completes resident registration for an authenticated OAuth user by saving
+ * full name, Philippine PSGC address/barangay, phone, and RA 10173 consent.
+ */
+export async function completeOAuthProfile(
+  input: CompleteOAuthProfileInput
+): Promise<Profile> {
+  const validated = validateResidentDetailsInput(input);
+  const supabase = getSupabaseClient();
+
+  const { data, error } = await supabase.rpc('complete_oauth_profile', {
+    p_full_name: validated.fullName,
+    p_address: validated.address,
+    p_contact_number: validated.contactNumber,
+    p_barangay_code: validated.barangayCode,
+    p_barangay_name: validated.barangayName,
+    p_city_municipality: validated.cityMunicipality,
+    p_province: validated.province,
+    p_region: validated.region,
+    p_privacy_consent_accepted: true,
+  });
+
+  if (error || !data) {
+    throw toServiceError(error, 'Unable to save your resident profile.');
+  }
+
+  return data;
+}
+
+/** Extracts display metadata from a Supabase OAuth user for profile onboarding. */
+export function getOAuthUserSummary(user: User | null): {
+  providerLabel: string;
+  suggestedFullName: string;
+  email: string | null;
+} {
+  if (!user) {
+    return {
+      providerLabel: 'Social Account',
+      suggestedFullName: '',
+      email: null,
+    };
+  }
+
+  const rawProvider =
+    typeof user.app_metadata?.provider === 'string'
+      ? user.app_metadata.provider.toLowerCase()
+      : '';
+  const providerLabel = rawProvider === 'google' ? 'Google' : 'Google Account';
+
+  const metadata = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const nameCandidate =
+    typeof metadata.full_name === 'string' && metadata.full_name.trim()
+      ? metadata.full_name.trim()
+      : typeof metadata.name === 'string' && metadata.name.trim()
+        ? metadata.name.trim()
+        : '';
+
+  const email = user.email?.trim() || null;
+
+  return {
+    providerLabel,
+    suggestedFullName: nameCandidate,
+    email,
   };
 }
