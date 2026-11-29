@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 're
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { formatDateTime } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -119,7 +120,7 @@ export default function ManagerBarangaysScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
-      contentContainerStyle={{ padding: 20, gap: 18 }}
+      contentContainerStyle={{ padding: 20, paddingBottom: FLOATING_NAV_CLEARANCE, gap: 18 }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -134,8 +135,7 @@ export default function ManagerBarangaysScreen() {
             Barangays &amp; Onboarding
           </Text>
           <Text className="text-sm text-ink-muted">
-            Review Barangay Admin requests emailed to docudash.app@gmail.com and manage active
-            LGU offices.
+            Review Barangay Admin onboarding requests and manage active LGU offices.
           </Text>
         </View>
         <Button

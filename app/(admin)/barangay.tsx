@@ -6,6 +6,7 @@ import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'r
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
+import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import {
   PhilippineBarangayPicker,
   type SelectedBarangayLocation,
@@ -251,7 +252,7 @@ export default function AdminBarangayOfficeScreen() {
       <ScrollView
         className="flex-1"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 24, paddingBottom: 44 }}
+        contentContainerStyle={{ padding: 24, paddingBottom: FLOATING_NAV_CLEARANCE }}
       >
         <View className="mx-auto w-full max-w-4xl gap-6">
           <View className="gap-1">

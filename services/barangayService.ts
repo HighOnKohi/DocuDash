@@ -388,7 +388,7 @@ export async function openBarangayHallInMaps(barangay: BarangayLocationTarget): 
 
 /**
  * Submits a public Barangay Admin onboarding request to Vercel
- * `POST /api/request-barangay-admin`, which emails `docudash.app@gmail.com`.
+ * `POST /api/request-barangay-admin`.
  */
 export async function submitBarangayAdminRequest(
   payload: BarangayAdminRequestPayload

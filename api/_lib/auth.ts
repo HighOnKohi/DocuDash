@@ -25,14 +25,22 @@ export type MaintenanceCaller =
 
 const MIN_CRON_SECRET_LENGTH = 16;
 
-export const DEFAULT_APP_MANAGER_EMAIL = 'docudash.app@gmail.com';
-
-export function getConfiguredAppManagerEmail(): string {
-  return process.env.APP_MANAGER_EMAIL?.trim().toLowerCase() || DEFAULT_APP_MANAGER_EMAIL;
-}
+// SHA-256 digest of the normalized App Manager email so no address literal appears in source.
+const DEFAULT_APP_MANAGER_EMAIL_SHA256 =
+  '88b2c744fe13355b5bb5136dad2cc5773f0c41a9f0eb20cbbb965d633ee2996a';
 
 export function isConfiguredAppManagerEmail(email?: string | null): boolean {
-  return Boolean(email && email.trim().toLowerCase() === getConfiguredAppManagerEmail());
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+
+  const configured = process.env.APP_MANAGER_EMAIL?.trim().toLowerCase();
+  if (configured) {
+    return constantTimeTokenMatch(normalized, configured);
+  }
+
+  const candidateDigest = createHash('sha256').update(normalized, 'utf8').digest('hex');
+  return constantTimeTokenMatch(candidateDigest, DEFAULT_APP_MANAGER_EMAIL_SHA256);
 }
 
 function extractBearerToken(req: VercelRequest): string {
@@ -149,8 +157,8 @@ export async function requireCronOrAdmin(req: VercelRequest): Promise<Maintenanc
 
 /**
  * Verifies the caller's Supabase JWT and enforces exclusive App Manager access:
- * only the verified email matching `APP_MANAGER_EMAIL` (defaults to
- * `docudash.app@gmail.com`) is permitted.
+ * only the verified App Manager account matching `APP_MANAGER_EMAIL` (or its
+ * default digest) is permitted.
  */
 export async function requireAppManager(req: VercelRequest): Promise<AuthenticatedUser> {
   const token = extractBearerToken(req);
@@ -169,7 +177,7 @@ export async function requireAppManager(req: VercelRequest): Promise<Authenticat
     throw new HttpError(
       403,
       'manager_forbidden',
-      `Only the verified DocuDash App Manager account (${DEFAULT_APP_MANAGER_EMAIL}) can access this interface.`
+      'Only the verified DocuDash App Manager account can access this interface.'
     );
   }
 

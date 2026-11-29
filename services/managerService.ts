@@ -9,7 +9,7 @@ import { callApi, ServiceError } from './supabase';
 
 /**
  * Fetches the strictly RA 10173–minimized App Manager dashboard snapshot
- * from Vercel `GET /api/app-manager`. Accessible only to `docudash.app@gmail.com`.
+ * from Vercel `GET /api/app-manager`. Accessible only to the verified App Manager account.
  */
 export async function getManagerDashboard(): Promise<AppManagerDashboardResponse> {
   return callApi<AppManagerDashboardResponse>('/api/app-manager', { method: 'GET' });

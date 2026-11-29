@@ -1,7 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 import type { BotVerifyPayload } from '../types/database';
-import { createBotChallenge, verifyBotChallengePayload } from './_lib/botChallenge';
+import {
+  getTurnstileSiteKeyIfConfigured,
+  renderNativeTurnstileHtml,
+  verifyTurnstilePayload,
+} from './_lib/botChallenge';
 import { applyCors, handleRouteError, HttpError, parseJsonBody, sendJson } from './_lib/http';
 
 const RATE_WINDOW_MS = 5 * 60 * 1000;
@@ -51,8 +55,8 @@ function enforceRateLimit(ip: string): void {
 /**
  * GET / POST /api/bot-challenge
  *
- * Cross-platform human-verification endpoint protecting DocuDash sign-in and
- * registration across Web, Android, and iOS.
+ * Cloudflare Turnstile verification endpoint (and hosted Turnstile view for
+ * native mobile `expo-web-browser` sessions).
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (applyCors(req, res, ['GET', 'POST', 'OPTIONS'])) {
@@ -64,21 +68,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     enforceRateLimit(ip);
 
     if (req.method === 'GET') {
-      const challenge = createBotChallenge();
-      sendJson(res, 200, challenge);
+      const format = typeof req.query.format === 'string' ? req.query.format.trim() : '';
+      const siteKey = getTurnstileSiteKeyIfConfigured();
+
+      if (format === 'html') {
+        if (!siteKey) {
+          throw new HttpError(
+            500,
+            'turnstile_not_configured',
+            'Cloudflare Turnstile site key is not configured.'
+          );
+        }
+        const redirectUrl =
+          typeof req.query.redirect === 'string' ? req.query.redirect : '';
+        const theme = req.query.theme === 'dark' ? 'dark' : 'light';
+        const html = renderNativeTurnstileHtml({ siteKey, redirectUrl, theme });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(200).send(html);
+        return;
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        provider: 'cloudflare_turnstile',
+        configured: Boolean(siteKey && process.env.TURNSTILE_SECRET_KEY?.trim()),
+      });
       return;
     }
 
     if (req.method === 'POST') {
       const body = parseJsonBody<Record<string, unknown>>(req);
       const payload: BotVerifyPayload = {
-        token: typeof body.token === 'string' ? body.token : undefined,
-        answer: typeof body.answer === 'string' ? body.answer : undefined,
-        honeypot: typeof body.honeypot === 'string' ? body.honeypot : undefined,
         turnstileToken:
-          typeof body.turnstileToken === 'string' ? body.turnstileToken : undefined,
+          typeof body.turnstileToken === 'string' ? body.turnstileToken : '',
+        honeypot: typeof body.honeypot === 'string' ? body.honeypot : undefined,
       };
-      const verified = await verifyBotChallengePayload(payload, ip === 'unknown' ? undefined : ip);
+      const verified = await verifyTurnstilePayload(payload, ip === 'unknown' ? undefined : ip);
       sendJson(res, 200, verified);
       return;
     }

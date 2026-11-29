@@ -86,8 +86,8 @@ The Expo app and `api/` live at the **repository root** (`./`).
    - `NOTIFICATION_FROM_EMAIL` *(optional)* — Verified sender or `DocuDash <onboarding@resend.dev>`
    - `RESEND_TEMPLATE_ID` *(optional)* — Published template ID or `docudash-status-update`
    - `CRON_SECRET` *(optional)* — Shared secret for scheduled RA 10173 retention purge jobs
-   - `BOT_CHALLENGE_SECRET` *(optional)* — Dedicated HMAC-SHA256 secret for `/api/bot-challenge` (defaults to `CRON_SECRET` or `SUPABASE_SERVICE_ROLE_KEY` when unset)
-   - `TURNSTILE_SECRET_KEY` *(optional)* — Cloudflare Turnstile secret key paired with `EXPO_PUBLIC_TURNSTILE_SITE_KEY` (when both are set, DocuDash renders the live Cloudflare Turnstile widget on Web and uses the built-in HMAC server challenge on Android/iOS)
+   - `BOT_CHALLENGE_SECRET` *(optional)* — Dedicated HMAC-SHA256 signing secret for `/api/bot-challenge` proof tokens
+   - `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile secret key paired with `EXPO_PUBLIC_TURNSTILE_SITE_KEY` for Bot Protection across Web and Native
 
 4. Deploy and verify:
    - Visit `https://docu-dash-ph.vercel.app` (or your custom domain `https://www.docudash-ph.online/`); confirm landing page, login, registration, and staff portal load cleanly.

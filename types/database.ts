@@ -676,7 +676,6 @@ export interface BarangayAdminRequestPayload {
 export interface BarangayAdminRequestResponse {
   ok: true;
   requestId: string | null;
-  emailedTo: string;
   deliveredVia: 'email' | 'recorded_only';
 }
 
@@ -743,7 +742,6 @@ export interface ManagerAuditEntry {
 /** Response returned by Vercel `GET /api/app-manager`. */
 export interface AppManagerDashboardResponse {
   ok: true;
-  managerEmail: string;
   generatedAt: string;
   metrics: ManagerOverviewMetrics;
   users: ManagerUserRecord[];
@@ -792,25 +790,10 @@ export interface AppManagerActionResponse {
 /** Supported third-party OAuth identity providers. */
 export type OAuthProvider = 'google';
 
-/** Challenge returned by Vercel `GET /api/bot-challenge`. */
-export interface BotChallengeResponse {
-  ok: true;
-  challengeId: string;
-  prompt: string;
-  hint: string;
-  inputMode: 'numeric' | 'text';
-  token: string;
-  minDurationMs: number;
-  expiresAt: string;
-  turnstileSiteKey: string | null;
-}
-
-/** Payload sent to Vercel `POST /api/bot-challenge`. */
+/** Payload sent to Vercel `POST /api/bot-challenge` to verify Cloudflare Turnstile. */
 export interface BotVerifyPayload {
-  token?: string;
-  answer?: string;
+  turnstileToken: string;
   honeypot?: string;
-  turnstileToken?: string;
 }
 
 /** Proof token returned by Vercel `POST /api/bot-challenge`. */

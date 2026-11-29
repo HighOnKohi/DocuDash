@@ -1,31 +1,191 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Tabs } from 'expo-router';
-import { Platform } from 'react-native';
+import type { ComponentProps } from 'react';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BrandMark } from '@/components/BrandMark';
+import {
+  FloatingPillNavBar,
+  type FloatingPillNavItem,
+} from '@/components/FloatingPillNavBar';
+import { GlassSurface } from '@/components/GlassSurface';
+import { NotificationBellButton } from '@/components/NotificationInboxModal';
+import { SettingsButton } from '@/components/SettingsModal';
+import { DESKTOP_BREAKPOINT } from '@/constants/theme';
+import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 
+type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
+type TabsBarRenderer = NonNullable<ComponentProps<typeof Tabs>['tabBar']>;
+type TabBarProps = Parameters<TabsBarRenderer>[0];
+
+const TAB_CONFIG: Record<string, { label: string; icon: MaterialIconName }> = {
+  index: { label: 'Dashboard', icon: 'dashboard' },
+  'request-new': { label: 'New Request', icon: 'post-add' },
+  profile: { label: 'Profile', icon: 'person' },
+};
+
+function ResidentTabBar({ state, descriptors, emitter, navigateToTab }: TabBarProps) {
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { colors, isDark } = useTheme();
+  const { profile, user } = useAuth();
+  const isDesktop = width >= DESKTOP_BREAKPOINT;
+
+  const items: FloatingPillNavItem[] = state.routes
+    .filter((route) => !descriptors[route.key]?.options?.hidden)
+    .map((route) => {
+      const descriptor = descriptors[route.key];
+      const options = descriptor?.options;
+      const config = TAB_CONFIG[route.name];
+      const label =
+        typeof options?.tabBarLabel === 'string'
+          ? options.tabBarLabel
+          : options?.title ?? config?.label ?? route.name;
+      const active = state.routes[state.index]?.key === route.key;
+
+      return {
+        key: route.key,
+        label,
+        icon: config?.icon ?? 'circle',
+        active,
+        accessibilityLabel: options?.tabBarAccessibilityLabel,
+        onPress: () => {
+          const event = emitter.emit({
+            type: 'tabPress',
+            target: route.key,
+            canPreventDefault: true,
+          });
+
+          if (!active && !event.defaultPrevented) {
+            navigateToTab(route.key);
+          }
+        },
+        onLongPress: () => {
+          emitter.emit({
+            type: 'tabLongPress',
+            target: route.key,
+          });
+        },
+      };
+    });
+
+  if (!isDesktop) {
+    return <FloatingPillNavBar items={items} maxWidth={420} />;
+  }
+
+  return (
+    <GlassSurface
+      intensity="regular"
+      borderRadius={0}
+      style={{
+        width: 268,
+        borderTopWidth: 0,
+        borderBottomWidth: 0,
+        borderLeftWidth: 0,
+      }}
+    >
+      <View
+        className="flex-1 justify-between px-4 py-6"
+        style={{ paddingTop: insets.top + 24, paddingBottom: insets.bottom + 20 }}
+      >
+        <View className="gap-6">
+          <View className="gap-2 px-2">
+            <BrandMark showTagline={false} />
+            <View className="self-start rounded-full border border-primary-200 bg-primary-50 px-2.5 py-0.5">
+              <Text className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                Resident Portal
+              </Text>
+            </View>
+          </View>
+
+          <View className="gap-1.5">
+            {items.map((item) => (
+              <Pressable
+                key={item.key}
+                onPress={item.onPress}
+                onLongPress={item.onLongPress}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: item.active }}
+                accessibilityLabel={item.accessibilityLabel ?? item.label}
+                className={`flex-row items-center gap-3 rounded-full px-4 py-3 ${
+                  item.active ? 'bg-primary' : 'bg-transparent'
+                }`}
+                style={({ pressed }) =>
+                  !item.active && pressed
+                    ? {
+                        backgroundColor: isDark
+                          ? 'rgba(255, 255, 255, 0.06)'
+                          : 'rgba(15, 23, 42, 0.05)',
+                      }
+                    : undefined
+                }
+              >
+                <MaterialIcons
+                  name={item.icon}
+                  size={20}
+                  color={item.active ? '#FFFFFF' : colors.inkMuted}
+                />
+                <Text
+                  className={`text-sm ${
+                    item.active ? 'font-bold text-white' : 'font-semibold text-ink-muted'
+                  }`}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        <View className="gap-3 border-t border-border pt-4">
+          <View className="gap-0.5 px-2">
+            <Text className="text-sm font-bold text-ink" numberOfLines={1}>
+              {profile?.full_name ?? 'Resident'}
+            </Text>
+            {user?.email ? (
+              <Text className="text-xs text-ink-muted" numberOfLines={1}>
+                {user.email}
+              </Text>
+            ) : null}
+            {profile?.barangay_name ? (
+              <Text
+                className="text-[11px] font-semibold uppercase tracking-wider text-primary"
+                numberOfLines={1}
+              >
+                {profile.barangay_name}
+              </Text>
+            ) : null}
+          </View>
+          <View className="flex-row items-center gap-2">
+            <NotificationBellButton />
+            <View className="flex-1">
+              <SettingsButton compact fullWidth />
+            </View>
+          </View>
+        </View>
+      </View>
+    </GlassSurface>
+  );
+}
+
+function renderResidentTabBar(props: TabBarProps) {
+  return <ResidentTabBar {...props} />;
+}
+
 export default function ResidentTabsLayout() {
+  const { width } = useWindowDimensions();
   const { colors } = useTheme();
+  const isDesktop = width >= DESKTOP_BREAKPOINT;
 
   return (
     <Tabs
+      tabBar={renderResidentTabBar}
       screenOptions={{
         headerShown: false,
+        tabBarPosition: isDesktop ? 'left' : 'bottom',
         sceneStyle: { backgroundColor: colors.surfaceMuted },
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.inkSubtle,
-        tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
-          borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 64,
-          paddingTop: 6,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
-        },
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
-        },
       }}
     >
       <Tabs.Screen

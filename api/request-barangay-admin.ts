@@ -15,7 +15,6 @@ import {
 import { sendBarangayAdminRequestEmail } from './_lib/smtp';
 import { getSupabaseAdmin } from './_lib/supabaseAdmin';
 
-const DEFAULT_ADMIN_REQUEST_EMAIL = 'docudash.app@gmail.com';
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CONTACT_PATTERN = /^\+?[0-9][0-9 -]{6,18}[0-9]$/;
 
@@ -50,8 +49,8 @@ function optionalStringField(raw: unknown, maxLength: number): string | null {
  * POST /api/request-barangay-admin
  *
  * Public onboarding request endpoint allowing barangay officials to apply for
- * DocuDash Barangay Admin access. Records the application and automatically
- * emails `docudash.app@gmail.com`.
+ * DocuDash Barangay Admin access. Records the application and notifies the
+ * configured DocuDash onboarding inbox.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (applyCors(req, res, ['POST', 'OPTIONS'])) {
@@ -129,29 +128,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const targetEmail =
-      process.env.ADMIN_REQUEST_EMAIL?.trim() || DEFAULT_ADMIN_REQUEST_EMAIL;
+      process.env.ADMIN_REQUEST_EMAIL?.trim() ||
+      process.env.APP_MANAGER_EMAIL?.trim() ||
+      process.env.SMTP_USER?.trim() ||
+      '';
 
-    const smtpResult = await sendBarangayAdminRequestEmail({
-      to: targetEmail,
-      requestId,
-      barangayName: payload.barangayName,
-      cityMunicipality: payload.cityMunicipality,
-      province: payload.province ?? '',
-      region: payload.region ?? '',
-      psgcCode: payload.psgcCode ?? null,
-      hallAddress: payload.hallAddress,
-      googleMapsUrl: payload.googleMapsUrl ?? null,
-      applicantName: payload.applicantName,
-      applicantPosition: payload.applicantPosition,
-      applicantEmail: payload.applicantEmail,
-      contactNumber: payload.contactNumber,
-      notes: payload.notes ?? null,
-    });
+    const smtpResult = targetEmail
+      ? await sendBarangayAdminRequestEmail({
+          to: targetEmail,
+          requestId,
+          barangayName: payload.barangayName,
+          cityMunicipality: payload.cityMunicipality,
+          province: payload.province ?? '',
+          region: payload.region ?? '',
+          psgcCode: payload.psgcCode ?? null,
+          hallAddress: payload.hallAddress,
+          googleMapsUrl: payload.googleMapsUrl ?? null,
+          applicantName: payload.applicantName,
+          applicantPosition: payload.applicantPosition,
+          applicantEmail: payload.applicantEmail,
+          contactNumber: payload.contactNumber,
+          notes: payload.notes ?? null,
+        })
+      : { sent: false };
 
     const response: BarangayAdminRequestResponse = {
       ok: true,
       requestId,
-      emailedTo: targetEmail,
       deliveredVia: smtpResult.sent ? 'email' : 'recorded_only',
     };
     sendJson(res, 200, response);

@@ -8,6 +8,8 @@ import logoSource from '@/assets/images/logo.png';
 import { BrandMark } from '@/components/BrandMark';
 import { Button } from '@/components/Button';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
+import { FloatingPillNavBar } from '@/components/FloatingPillNavBar';
+import { GlassSurface } from '@/components/GlassSurface';
 import { SettingsButton } from '@/components/SettingsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -120,74 +122,87 @@ export default function AdminLayout() {
   if (isDesktop) {
     return (
       <View className="flex-1 flex-row bg-surface-muted">
-        {/* Desktop Sidebar */}
-        <View
-          className="w-[264px] justify-between border-r border-border bg-surface px-4 py-6"
-          style={{ paddingTop: insets.top + 24, paddingBottom: insets.bottom + 20 }}
+        {/* Frosted Glass Desktop Sidebar */}
+        <GlassSurface
+          intensity="regular"
+          borderRadius={0}
+          style={{
+            width: 268,
+            borderTopWidth: 0,
+            borderBottomWidth: 0,
+            borderLeftWidth: 0,
+          }}
         >
-          <View className="gap-6">
-            <View className="gap-2 px-2">
-              <BrandMark showTagline={false} />
-              <View className="self-start rounded-full border border-primary-200 bg-primary-50 px-2.5 py-0.5">
-                <Text className="text-[11px] font-bold uppercase tracking-wider text-primary">
-                  Staff Web Portal
-                </Text>
+          <View
+            className="flex-1 justify-between px-4 py-6"
+            style={{ paddingTop: insets.top + 24, paddingBottom: insets.bottom + 20 }}
+          >
+            <View className="gap-6">
+              <View className="gap-2 px-2">
+                <BrandMark showTagline={false} />
+                <View className="self-start rounded-full border border-primary-200 bg-primary-50 px-2.5 py-0.5">
+                  <Text className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                    Staff Web Portal
+                  </Text>
+                </View>
+              </View>
+
+              <View className="gap-1.5">
+                {NAV_ITEMS.map((item) => {
+                  const active = item.isActive(pathname);
+                  return (
+                    <Pressable
+                      key={item.href}
+                      onPress={() => router.replace(item.href)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      className={`flex-row items-center gap-3 rounded-full px-4 py-3 ${
+                        active ? 'bg-primary' : 'bg-transparent'
+                      }`}
+                    >
+                      <MaterialIcons
+                        name={item.icon}
+                        size={20}
+                        color={active ? '#FFFFFF' : colors.inkMuted}
+                      />
+                      <Text
+                        className={`text-sm ${
+                          active ? 'font-bold text-white' : 'font-semibold text-ink-muted'
+                        }`}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
 
-            <View className="gap-1.5">
-              {NAV_ITEMS.map((item) => {
-                const active = item.isActive(pathname);
-                return (
-                  <Pressable
-                    key={item.href}
-                    onPress={() => router.replace(item.href)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    className={`flex-row items-center gap-3 rounded-lg px-3.5 py-3 ${active ? 'bg-primary-50' : 'bg-transparent'
-                      }`}
-                  >
-                    <MaterialIcons
-                      name={item.icon}
-                      size={20}
-                      color={active ? colors.primary : colors.inkMuted}
-                    />
-                    <Text
-                      className={`text-sm font-semibold ${active ? 'text-primary' : 'text-ink-muted'
-                        }`}
-                    >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            <View className="gap-3 border-t border-border pt-4">
+              <View className="gap-0.5 px-2">
+                <Text className="text-sm font-bold text-ink" numberOfLines={1}>
+                  {profile?.full_name ?? 'Staff'}
+                </Text>
+                <Text className="text-xs text-ink-muted" numberOfLines={1}>
+                  {user?.email ?? ''}
+                </Text>
+                <Text className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                  {roleLabel}
+                </Text>
+              </View>
+              <SettingsButton compact fullWidth />
+              <Button
+                label="Sign Out"
+                variant="outline"
+                size="sm"
+                icon="logout"
+                loading={signingOut}
+                onPress={() => void handleSignOut()}
+                fullWidth
+              />
             </View>
           </View>
-
-          <View className="gap-3 border-t border-border pt-4">
-            <View className="gap-0.5 px-2">
-              <Text className="text-sm font-bold text-ink" numberOfLines={1}>
-                {profile?.full_name ?? 'Staff'}
-              </Text>
-              <Text className="text-xs text-ink-muted" numberOfLines={1}>
-                {user?.email ?? ''}
-              </Text>
-              <Text className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                {roleLabel}
-              </Text>
-            </View>
-            <SettingsButton compact fullWidth />
-            <Button
-              label="Sign Out"
-              variant="outline"
-              size="sm"
-              icon="logout"
-              loading={signingOut}
-              onPress={() => void handleSignOut()}
-              fullWidth
-            />
-          </View>
-        </View>
+        </GlassSurface>
 
         {/* Main Content Area */}
         <View className="flex-1 bg-surface-muted">
@@ -208,77 +223,68 @@ export default function AdminLayout() {
   // Responsive mobile / tablet shell
   return (
     <View className="flex-1 bg-surface-muted">
-      <View
-        className="border-b border-border bg-surface px-4 pb-3"
-        style={{ paddingTop: insets.top + 12 }}
+      <GlassSurface
+        intensity="regular"
+        borderRadius={0}
+        style={{
+          borderTopWidth: 0,
+          borderLeftWidth: 0,
+          borderRightWidth: 0,
+        }}
       >
-        <View className="flex-row items-center justify-between gap-2">
-          <View className="flex-row items-center gap-2.5">
-            <Image
-              source={logoSource}
-              resizeMode="contain"
-              style={{ width: 36, height: 36, borderRadius: 8 }}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
-            <View>
-              <Text className="text-base font-bold text-ink">DocuDash Staff</Text>
-              <Text className="text-[11px] font-medium text-ink-subtle">
-                {profile?.full_name ?? roleLabel}
-              </Text>
+        <View
+          className="px-4 pb-3"
+          style={{ paddingTop: insets.top + 12 }}
+        >
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-row items-center gap-2.5">
+              <Image
+                source={logoSource}
+                resizeMode="contain"
+                style={{ width: 36, height: 36, borderRadius: 8 }}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+              <View>
+                <Text className="text-base font-bold text-ink">DocuDash Staff</Text>
+                <Text className="text-[11px] font-medium text-ink-subtle">
+                  {profile?.full_name ?? roleLabel}
+                </Text>
+              </View>
+            </View>
+
+            <View className="flex-row items-center gap-2">
+              <SettingsButton compact />
+              <Pressable
+                onPress={() => void handleSignOut()}
+                disabled={signingOut}
+                accessibilityRole="button"
+                accessibilityLabel="Sign out"
+                className="flex-row items-center gap-1 rounded-lg border border-border px-3 py-1.5"
+              >
+                <MaterialIcons name="logout" size={16} color={colors.inkMuted} />
+                <Text className="text-xs font-semibold text-ink-muted">Sign Out</Text>
+              </Pressable>
             </View>
           </View>
-
-          <View className="flex-row items-center gap-2">
-            <SettingsButton compact />
-            <Pressable
-              onPress={() => void handleSignOut()}
-              disabled={signingOut}
-              accessibilityRole="button"
-              accessibilityLabel="Sign out"
-              className="flex-row items-center gap-1 rounded-lg border border-border px-3 py-1.5"
-            >
-              <MaterialIcons name="logout" size={16} color={colors.inkMuted} />
-              <Text className="text-xs font-semibold text-ink-muted">Sign Out</Text>
-            </Pressable>
-          </View>
         </View>
-
-        <View className="mt-3 flex-row gap-2">
-          {NAV_ITEMS.map((item) => {
-            const active = item.isActive(pathname);
-            return (
-              <Pressable
-                key={item.href}
-                onPress={() => router.replace(item.href)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                className={`flex-1 flex-row items-center justify-center gap-1.5 rounded-lg border py-2 ${active
-                  ? 'border-primary bg-primary-50'
-                  : 'border-border bg-surface-muted'
-                  }`}
-              >
-                <MaterialIcons
-                  name={item.icon}
-                  size={16}
-                  color={active ? colors.primary : colors.inkMuted}
-                />
-                <Text
-                  className={`text-xs font-semibold ${active ? 'text-primary' : 'text-ink-muted'
-                    }`}
-                >
-                  {item.shortLabel}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      </GlassSurface>
 
       <View className="flex-1">
         {tempPasswordBanner}
         <Slot />
       </View>
+
+      <FloatingPillNavBar
+        maxWidth={460}
+        items={NAV_ITEMS.map((item) => ({
+          key: item.href,
+          label: item.shortLabel,
+          icon: item.icon,
+          active: item.isActive(pathname),
+          onPress: () => router.replace(item.href),
+        }))}
+      />
 
       <ChangePasswordModal
         visible={changePasswordOpen}

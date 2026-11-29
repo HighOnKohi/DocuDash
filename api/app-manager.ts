@@ -13,11 +13,7 @@ import type {
   RequestStatus,
   UserRole,
 } from '../types/database';
-import {
-  getConfiguredAppManagerEmail,
-  isConfiguredAppManagerEmail,
-  requireAppManager,
-} from './_lib/auth';
+import { isConfiguredAppManagerEmail, requireAppManager } from './_lib/auth';
 import {
   applyCors,
   handleRouteError,
@@ -408,7 +404,6 @@ async function handleGetDashboard(
 
   return {
     ok: true,
-    managerEmail: getConfiguredAppManagerEmail(),
     generatedAt: new Date().toISOString(),
     metrics,
     users,
@@ -1066,7 +1061,7 @@ async function handlePostAction(
  * GET / POST /api/app-manager
  *
  * Consolidated, strictly RA 10173–minimized App Manager control plane accessible
- * exclusively by the verified `docudash.app@gmail.com` account.
+ * exclusively by the verified DocuDash App Manager account.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (applyCors(req, res, ['GET', 'POST', 'OPTIONS'])) {

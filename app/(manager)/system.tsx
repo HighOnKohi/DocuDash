@@ -12,6 +12,7 @@ import {
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { formatFee } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -127,7 +128,7 @@ export default function ManagerSystemScreen() {
     <>
       <ScrollView
         className="flex-1 bg-surface-muted"
-        contentContainerStyle={{ padding: 20, gap: 18 }}
+        contentContainerStyle={{ padding: 20, paddingBottom: FLOATING_NAV_CLEARANCE, gap: 18 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

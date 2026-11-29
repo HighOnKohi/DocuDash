@@ -27,7 +27,7 @@ import { toServiceError } from '@/services/supabase';
 
 /**
  * Public Barangay Admin onboarding request form. Submits to
- * `POST /api/request-barangay-admin`, which emails `docudash.app@gmail.com`.
+ * `POST /api/request-barangay-admin` for review by DocuDash administrators.
  */
 export default function BarangayAdminRequestScreen() {
   const insets = useSafeAreaInsets();
@@ -56,7 +56,6 @@ export default function BarangayAdminRequestScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<{
     barangayLabel: string;
-    emailedTo: string;
     deliveredVia: 'email' | 'recorded_only';
   } | null>(null);
 
@@ -118,7 +117,6 @@ export default function BarangayAdminRequestScreen() {
 
       setSubmittedResult({
         barangayLabel: `${barangayName}, ${cityMunicipality}`,
-        emailedTo: response.emailedTo,
         deliveredVia: response.deliveredVia,
       });
     } catch (error) {
@@ -176,8 +174,8 @@ export default function BarangayAdminRequestScreen() {
                   Your onboarding request for{' '}
                   <Text className="font-semibold text-ink">{submittedResult.barangayLabel}</Text>{' '}
                   {submittedResult.deliveredVia === 'email'
-                    ? `has been emailed to ${submittedResult.emailedTo}.`
-                    : `has been logged for review by ${submittedResult.emailedTo}.`}
+                    ? 'has been submitted to the DocuDash onboarding team.'
+                    : 'has been logged for review by the DocuDash onboarding team.'}
                 </Text>
               </View>
 
@@ -209,8 +207,8 @@ export default function BarangayAdminRequestScreen() {
                   Request Barangay Admin
                 </Text>
                 <Text className="max-w-sm text-center text-sm leading-5 text-ink-muted">
-                  Register your Barangay Office with DocuDash. Applications are sent directly to{' '}
-                  <Text className="font-semibold text-ink">docudash.app@gmail.com</Text>.
+                  Register your Barangay Office with DocuDash. Applications are sent directly to the
+                  DocuDash onboarding team for verification.
                 </Text>
               </View>
 
@@ -349,7 +347,7 @@ export default function BarangayAdminRequestScreen() {
                   <TextInput
                     value={applicantEmail}
                     onChangeText={setApplicantEmail}
-                    placeholder="official@barangay.gov.ph"
+                    placeholder="Enter work email address"
                     placeholderTextColor={colors.inkSubtle}
                     keyboardType="email-address"
                     autoCapitalize="none"

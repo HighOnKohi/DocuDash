@@ -4,6 +4,7 @@ import { RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { formatAuditAction, formatDateTime } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -53,7 +54,7 @@ export default function ManagerOverviewScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
-      contentContainerStyle={{ padding: 20, gap: 16 }}
+      contentContainerStyle={{ padding: 20, paddingBottom: FLOATING_NAV_CLEARANCE, gap: 16 }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -65,9 +66,7 @@ export default function ManagerOverviewScreen() {
       <View className="flex-row flex-wrap items-center justify-between gap-3">
         <View className="flex-1 gap-0.5">
           <Text className="text-2xl font-extrabold text-ink">Platform Control Plane</Text>
-          <Text className="text-sm text-ink-muted">
-            Exclusive system administration for {data?.managerEmail ?? 'docudash.app@gmail.com'}
-          </Text>
+          <Text className="text-sm text-ink-muted">Exclusive DocuDash system administration</Text>
         </View>
         <Button
           label="Refresh"

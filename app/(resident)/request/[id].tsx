@@ -13,6 +13,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +33,7 @@ import {
   getPaymentStatusLabel,
   getStatusDescription,
 } from '@/constants/format';
+import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
@@ -83,6 +85,8 @@ function getStepIndex(status: RequestStatus): number {
 
 export default function RequestDetailScreen() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= DESKTOP_BREAKPOINT;
   const { id, notice } = useLocalSearchParams<{ id: string; notice?: string }>();
   const { profile } = useAuth();
   const { colors, themeVars } = useTheme();
@@ -490,74 +494,10 @@ export default function RequestDetailScreen() {
   const isPending = request?.status === 'pending';
   const activeStep = request ? getStepIndex(request.status) : 0;
 
-  return (
-    <ScrollView
-      className="flex-1 bg-surface-muted"
-      contentContainerStyle={{
-        paddingTop: insets.top + 16,
-        paddingBottom: insets.bottom + 36,
-        paddingHorizontal: 20,
-      }}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            void loadRequest({ silent: true });
-          }}
-          tintColor={colors.primary}
-        />
-      }
-    >
-      <View className="mx-auto w-full max-w-3xl gap-5">
-        <View className="flex-row items-center justify-between">
-          <Pressable
-            onPress={() => {
-              if (router.canGoBack()) router.back();
-              else router.replace('/(resident)/(tabs)');
-            }}
-            accessibilityRole="button"
-            className="flex-row items-center gap-1.5 py-1"
-          >
-            <MaterialIcons name="arrow-back" size={20} color={colors.ink} />
-            <Text className="text-sm font-semibold text-ink">Back to Dashboard</Text>
-          </Pressable>
-
-          <View className="flex-row items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 dark:border-emerald-800 dark:bg-emerald-950/50">
-            <View className="h-2 w-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-            <Text className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
-              Live updates
-            </Text>
-          </View>
-        </View>
-
-        {actionMessage ? (
-          <Banner tone={actionMessage.tone} message={actionMessage.text} />
-        ) : null}
-
-        {errorMessage ? (
-          <Banner
-            tone="error"
-            message={errorMessage}
-            actionLabel="Retry"
-            onAction={() => void loadRequest()}
-          />
-        ) : null}
-
-        {loading ? (
-          <LoadingState message="Loading request status..." />
-        ) : !request ? (
-          <EmptyState
-            icon="search-off"
-            title="Request not found"
-            description="This document request could not be found or you do not have access to it."
-            actionLabel="Return to Dashboard"
-            onAction={() => router.replace('/(resident)/(tabs)')}
-          />
-        ) : (
-          <>
-            {/* Summary header */}
-            <Card>
+  const sections = request
+    ? {
+        summaryHeader: (
+          <Card>
               <View className="gap-3">
                 <View className="flex-row items-start justify-between gap-3">
                   <View className="flex-1 gap-1">
@@ -577,9 +517,9 @@ export default function RequestDetailScreen() {
                 </Text>
               </View>
             </Card>
-
-            {/* QR Pickup Pass (Ready only) */}
-            {request.status === 'ready' && request.qr_token ? (
+        ),
+        qrPassCard:
+          request.status === 'ready' && request.qr_token ? (
               <View className="overflow-hidden rounded-card border border-primary-200 bg-surface">
                 <View className="flex-row items-center justify-between bg-primary px-5 py-4">
                   <View className="gap-0.5">
@@ -630,8 +570,9 @@ export default function RequestDetailScreen() {
                   </View>
                 </View>
               </View>
-            ) : null}
-
+          ) : null,
+        statusAndTimeline: (
+          <>
             {/* Completed receipt */}
             {request.status === 'completed' ? (
               <Banner
@@ -696,7 +637,10 @@ export default function RequestDetailScreen() {
                 </View>
               </Card>
             ) : null}
-
+          </>
+        ),
+        scheduleAndPayment: (
+          <>
             {/* Pickup Slot */}
             <Card
               title="Pickup Schedule"
@@ -958,7 +902,10 @@ export default function RequestDetailScreen() {
                 </View>
               )}
             </Card>
-
+          </>
+        ),
+        purposeAndRequirements: (
+          <>
             {/* Purpose */}
             <Card
               title="Purpose"
@@ -1087,6 +1034,94 @@ export default function RequestDetailScreen() {
                 })}
               </View>
             </Card>
+          </>
+        ),
+      }
+    : null;
+
+  return (
+    <ScrollView
+      className="flex-1 bg-surface-muted"
+      contentContainerStyle={{
+        paddingTop: insets.top + (isDesktop ? 24 : 16),
+        paddingBottom: isDesktop ? 44 : insets.bottom + 36,
+        paddingHorizontal: isDesktop ? 28 : 20,
+      }}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            void loadRequest({ silent: true });
+          }}
+          tintColor={colors.primary}
+        />
+      }
+    >
+      <View className={`mx-auto w-full gap-5 ${isDesktop ? 'max-w-6xl' : 'max-w-3xl'}`}>
+        <View className="flex-row items-center justify-between">
+          <Pressable
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/(resident)/(tabs)');
+            }}
+            accessibilityRole="button"
+            className="flex-row items-center gap-1.5 py-1"
+          >
+            <MaterialIcons name="arrow-back" size={20} color={colors.ink} />
+            <Text className="text-sm font-semibold text-ink">Back to Dashboard</Text>
+          </Pressable>
+
+          <View className="flex-row items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 dark:border-emerald-800 dark:bg-emerald-950/50">
+            <View className="h-2 w-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+            <Text className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
+              Live updates
+            </Text>
+          </View>
+        </View>
+
+        {actionMessage ? (
+          <Banner tone={actionMessage.tone} message={actionMessage.text} />
+        ) : null}
+
+        {errorMessage ? (
+          <Banner
+            tone="error"
+            message={errorMessage}
+            actionLabel="Retry"
+            onAction={() => void loadRequest()}
+          />
+        ) : null}
+
+        {loading ? (
+          <LoadingState message="Loading request status..." />
+        ) : !sections ? (
+          <EmptyState
+            icon="search-off"
+            title="Request not found"
+            description="This document request could not be found or you do not have access to it."
+            actionLabel="Return to Dashboard"
+            onAction={() => router.replace('/(resident)/(tabs)')}
+          />
+        ) : isDesktop ? (
+          <View className="flex-row items-start gap-6">
+            <View className="flex-1 gap-5">
+              {sections.summaryHeader}
+              {sections.statusAndTimeline}
+              {sections.purposeAndRequirements}
+            </View>
+            <View className="w-[390px] gap-5">
+              {sections.qrPassCard}
+              {sections.scheduleAndPayment}
+            </View>
+          </View>
+        ) : (
+          <>
+            {sections.summaryHeader}
+            {sections.qrPassCard}
+            {sections.statusAndTimeline}
+            {sections.scheduleAndPayment}
+            {sections.purposeAndRequirements}
           </>
         )}
       </View>

@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { DeleteAccountModal } from '@/components/DeleteAccountModal';
+import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { PermissionsPromptModal } from '@/components/PermissionsPromptModal';
 import {
   PhilippineBarangayPicker,
@@ -24,7 +26,7 @@ import { Banner } from '@/components/StateView';
 import { TermsModal } from '@/components/TermsModal';
 import { TextField } from '@/components/TextField';
 import { formatDateTime } from '@/constants/format';
-import type { ThemePreference } from '@/constants/theme';
+import { DESKTOP_BREAKPOINT, type ThemePreference } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNotifications } from '@/contexts/NotificationContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -47,6 +49,8 @@ const THEME_OPTIONS: { value: ThemePreference; label: string; icon: MaterialIcon
 
 export default function ResidentProfileScreen() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= DESKTOP_BREAKPOINT;
   const { user, profile, updateProfile, refreshProfile, signOut, deleteAccount } = useAuth();
   const {
     isSupported: notificationsSupported,
@@ -234,28 +238,8 @@ export default function ResidentProfileScreen() {
     }
   }
 
-  return (
-    <KeyboardAvoidingView
-      className="flex-1 bg-surface-muted"
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        className="flex-1"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingTop: insets.top + 20,
-          paddingBottom: insets.bottom + 36,
-          paddingHorizontal: 20,
-        }}
-      >
-        <View className="mx-auto w-full max-w-3xl gap-6">
-          <View className="gap-1">
-            <Text className="text-2xl font-bold text-ink">Profile &amp; Settings</Text>
-            <Text className="text-sm text-ink-muted">
-              Manage your contact details, appearance, and RA 10173 data privacy settings.
-            </Text>
-          </View>
-
+  const primaryColumnCards = (
+    <>
           {/* Identity summary */}
           <Card>
             <View className="flex-row items-center gap-4">
@@ -421,7 +405,11 @@ export default function ResidentProfileScreen() {
               </View>
             </View>
           </Card>
+    </>
+  );
 
+  const secondaryColumnCards = (
+    <>
           {/* Appearance & Settings */}
           <Card
             title="Appearance & Settings"
@@ -679,6 +667,42 @@ export default function ResidentProfileScreen() {
               />
             </View>
           </Card>
+    </>
+  );
+
+  return (
+    <KeyboardAvoidingView
+      className="flex-1 bg-surface-muted"
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        className="flex-1"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          paddingTop: insets.top + (isDesktop ? 28 : 20),
+          paddingBottom: isDesktop ? 44 : insets.bottom + FLOATING_NAV_CLEARANCE,
+          paddingHorizontal: isDesktop ? 28 : 20,
+        }}
+      >
+        <View className={`mx-auto w-full gap-6 ${isDesktop ? 'max-w-6xl' : 'max-w-3xl'}`}>
+          <View className="gap-1">
+            <Text className="text-2xl font-bold text-ink">Profile &amp; Settings</Text>
+            <Text className="text-sm text-ink-muted">
+              Manage your contact details, appearance, and RA 10173 data privacy settings.
+            </Text>
+          </View>
+
+          {isDesktop ? (
+            <View className="flex-row items-start gap-6">
+              <View className="flex-1 gap-6">{primaryColumnCards}</View>
+              <View className="w-[400px] gap-6">{secondaryColumnCards}</View>
+            </View>
+          ) : (
+            <>
+              {primaryColumnCards}
+              {secondaryColumnCards}
+            </>
+          )}
         </View>
       </ScrollView>
 

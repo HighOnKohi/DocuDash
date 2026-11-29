@@ -12,6 +12,7 @@ import {
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StatusBadge } from '@/components/StatusBadge';
 import {
@@ -169,7 +170,7 @@ export default function AdminDashboardScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
-      contentContainerStyle={{ padding: 24, paddingBottom: 40 }}
+      contentContainerStyle={{ padding: 24, paddingBottom: FLOATING_NAV_CLEARANCE }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}

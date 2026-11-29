@@ -1,7 +1,16 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
-import { Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type ViewStyle,
+} from 'react-native';
 
 import type { ThemePreference } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -11,6 +20,7 @@ import { getPermissionEnableSteps } from '@/services/permissionService';
 
 import { Button } from './Button';
 import { ChangePasswordModal } from './ChangePasswordModal';
+import { GlassSurface } from './GlassSurface';
 import { PermissionsPromptModal } from './PermissionsPromptModal';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 import { TermsModal } from './TermsModal';
@@ -72,10 +82,22 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
     <>
       <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
         <View
-          style={themeVars}
-          className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
+          style={[
+            themeVars,
+            Platform.OS === 'web'
+              ? ({
+                  backdropFilter: 'blur(8px)',
+                  WebkitBackdropFilter: 'blur(8px)',
+                } as Record<string, unknown> as ViewStyle)
+              : null,
+          ]}
+          className="flex-1 items-center justify-center bg-black/55 px-4 py-6"
         >
-          <View className="max-h-[88%] w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface shadow-xl">
+          <GlassSurface
+            intensity="prominent"
+            borderRadius={20}
+            style={{ maxHeight: '88%', width: '100%', maxWidth: 448 }}
+          >
             <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
               <View className="flex-row items-center gap-2.5">
                 <View className="h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
@@ -428,7 +450,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                             Register Barangay Office
                           </Text>
                           <Text className="text-[11px] text-ink-subtle">
-                            Request admin access via docudash.app@gmail.com
+                            Submit a Barangay Admin onboarding request
                           </Text>
                         </View>
                       </View>
@@ -451,7 +473,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                 </View>
               </View>
             </ScrollView>
-          </View>
+          </GlassSurface>
         </View>
       </Modal>
 

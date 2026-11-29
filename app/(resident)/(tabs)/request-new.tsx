@@ -9,16 +9,20 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { GcashPaymentDetails } from '@/components/GcashPaymentDetails';
+import { GlassSurface } from '@/components/GlassSurface';
 import { Banner, LoadingState } from '@/components/StateView';
 import { TextField } from '@/components/TextField';
 import { formatFee, formatSlotDate, formatTimeWindow } from '@/constants/format';
+import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getBarangayById } from '@/services/barangayService';
@@ -90,6 +94,8 @@ async function readUploadBody(item: SelectedUpload): Promise<UploadableFileBody>
 
 export default function NewRequestScreen() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= DESKTOP_BREAKPOINT;
   const { profile } = useAuth();
   const { colors } = useTheme();
   const barangayId = profile?.barangay_id ?? null;
@@ -422,87 +428,63 @@ export default function NewRequestScreen() {
     }
   }
 
-  return (
-    <KeyboardAvoidingView
-      className="flex-1 bg-surface-muted"
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+  const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) ?? null;
+  const requiredCount = selectedDocType?.required_docs.length ?? 0;
+  const uploadedCount = selectedDocType
+    ? selectedDocType.required_docs.filter((spec) => Boolean(uploads[spec.key])).length
+    : 0;
+
+  const step1Card = (
+    <Card
+      title="1. Select Document"
+      subtitle="Choose the barangay certificate or clearance you need."
     >
-      <ScrollView
-        className="flex-1"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingTop: insets.top + 20,
-          paddingBottom: insets.bottom + 36,
-          paddingHorizontal: 20,
-        }}
-      >
-        <View className="mx-auto w-full max-w-3xl gap-6">
-          <View className="gap-1">
-            <Text className="text-2xl font-bold text-ink">New Document Request</Text>
-            <Text className="text-sm text-ink-muted">
-              Complete the steps below to submit requirements for pre-processing.
-            </Text>
-          </View>
-
-          {loadError ? (
-            <Banner
-              tone="error"
-              message={loadError}
-              actionLabel="Retry"
-              onAction={() => void loadInitialData()}
-            />
-          ) : null}
-
-          {loadingData ? (
-            <LoadingState message="Loading available barangay documents and pickup slots..." />
-          ) : (
-            <>
-              {/* Step 1: Document Type */}
-              <Card
-                title="1. Select Document"
-                subtitle="Choose the barangay certificate or clearance you need."
-              >
-                <View className="gap-3">
-                  {documentTypes.map((doc) => {
-                    const selected = doc.id === selectedDocTypeId;
-                    return (
-                      <Pressable
-                        key={doc.id}
-                        onPress={() => handleSelectDocType(doc.id)}
-                        disabled={submitting}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected }}
-                        className={`gap-1.5 rounded-lg border p-4 ${
-                          selected
-                            ? 'border-primary bg-primary-50'
-                            : 'border-border bg-surface'
-                        }`}
-                      >
-                        <View className="flex-row items-center justify-between gap-2">
-                          <View className="flex-1 flex-row items-center gap-2">
-                            <MaterialIcons
-                              name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
-                              size={20}
-                              color={selected ? colors.primary : colors.inkSubtle}
-                            />
-                            <Text className="flex-1 text-base font-bold text-ink">{doc.name}</Text>
-                          </View>
-                          <View className="rounded-full bg-surface px-2.5 py-0.5">
-                            <Text className="text-xs font-bold text-primary">
-                              {formatFee(doc.fee)}
-                            </Text>
-                          </View>
-                        </View>
-                        {doc.description ? (
-                          <Text className="pl-7 text-xs leading-5 text-ink-muted">
-                            {doc.description}
-                          </Text>
-                        ) : null}
-                      </Pressable>
-                    );
-                  })}
+      <View className={isDesktop ? 'flex-row flex-wrap gap-3' : 'gap-3'}>
+        {documentTypes.map((doc) => {
+          const selected = doc.id === selectedDocTypeId;
+          return (
+            <Pressable
+              key={doc.id}
+              onPress={() => handleSelectDocType(doc.id)}
+              disabled={submitting}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              style={isDesktop ? { flexBasis: '48%', flexGrow: 1 } : undefined}
+              className={`gap-1.5 rounded-lg border p-4 ${
+                selected
+                  ? 'border-primary bg-primary-50'
+                  : 'border-border bg-surface'
+              }`}
+            >
+              <View className="flex-row items-center justify-between gap-2">
+                <View className="flex-1 flex-row items-center gap-2">
+                  <MaterialIcons
+                    name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                    size={20}
+                    color={selected ? colors.primary : colors.inkSubtle}
+                  />
+                  <Text className="flex-1 text-base font-bold text-ink">{doc.name}</Text>
                 </View>
-              </Card>
+                <View className="rounded-full bg-surface px-2.5 py-0.5">
+                  <Text className="text-xs font-bold text-primary">
+                    {formatFee(doc.fee)}
+                  </Text>
+                </View>
+              </View>
+              {doc.description ? (
+                <Text className="pl-7 text-xs leading-5 text-ink-muted">
+                  {doc.description}
+                </Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </Card>
+  );
+
+  const step2And3Section = (
+    <>
 
               {/* Step 2: Purpose */}
               <Card
@@ -625,7 +607,11 @@ export default function NewRequestScreen() {
                   </View>
                 </Card>
               ) : null}
+    </>
+  );
 
+  const step4And5Section = (
+    <>
               {/* Step 4: Payment Option (GCash / Cash Only) */}
               {selectedDocType ? (
                 <Card
@@ -816,27 +802,150 @@ export default function NewRequestScreen() {
                   </View>
                 )}
               </Card>
+    </>
+  );
 
-              {formError ? <Banner tone="error" message={formError} /> : null}
+  const submitSection = (
+    <>
+      {formError ? <Banner tone="error" message={formError} /> : null}
 
-              <View className="gap-2">
-                <Button
-                  label={submitProgress ?? 'Submit Document Request'}
-                  icon="send"
-                  onPress={() => void handleSubmit()}
-                  loading={submitting}
-                  fullWidth
-                />
-                {selectedDocType && selectedDocType.fee > 0 ? (
-                  <Text className="text-center text-xs text-ink-subtle">
-                    Document fee: {formatFee(selectedDocType.fee)} (
-                    {paymentMethod === 'gcash'
-                      ? 'GCash digital verification'
-                      : 'Cash upon counter pickup'}
-                    ).
-                  </Text>
-                ) : null}
+      <View className="gap-2">
+        <Button
+          label={submitProgress ?? 'Submit Document Request'}
+          icon="send"
+          onPress={() => void handleSubmit()}
+          loading={submitting}
+          fullWidth
+        />
+        {selectedDocType && selectedDocType.fee > 0 ? (
+          <Text className="text-center text-xs text-ink-subtle">
+            Document fee: {formatFee(selectedDocType.fee)} (
+            {paymentMethod === 'gcash'
+              ? 'GCash digital verification'
+              : 'Cash upon counter pickup'}
+            ).
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
+
+  return (
+    <KeyboardAvoidingView
+      className="flex-1 bg-surface-muted"
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        className="flex-1"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          paddingTop: insets.top + (isDesktop ? 28 : 20),
+          paddingBottom: isDesktop ? 44 : insets.bottom + FLOATING_NAV_CLEARANCE,
+          paddingHorizontal: isDesktop ? 28 : 20,
+        }}
+      >
+        <View className={`mx-auto w-full gap-6 ${isDesktop ? 'max-w-6xl' : 'max-w-3xl'}`}>
+          <View className="gap-1">
+            <Text className="text-2xl font-bold text-ink">New Document Request</Text>
+            <Text className="text-sm text-ink-muted">
+              Complete the steps below to submit requirements for pre-processing.
+            </Text>
+          </View>
+
+          {loadError ? (
+            <Banner
+              tone="error"
+              message={loadError}
+              actionLabel="Retry"
+              onAction={() => void loadInitialData()}
+            />
+          ) : null}
+
+          {loadingData ? (
+            <LoadingState message="Loading available barangay documents and pickup slots..." />
+          ) : isDesktop ? (
+            <View className="flex-row items-start gap-6">
+              <View className="flex-1 gap-6">
+                {step1Card}
+                {step2And3Section}
               </View>
+
+              <View className="w-[390px] gap-6">
+                {step4And5Section}
+
+                <GlassSurface
+                  intensity="prominent"
+                  borderRadius={20}
+                  className="overflow-hidden border border-border-glass"
+                >
+                  <View className="gap-4 p-5">
+                    <View className="gap-0.5">
+                      <Text className="text-base font-bold text-ink">Request Summary</Text>
+                      <Text className="text-xs text-ink-muted">
+                        Review details before sending to your barangay office.
+                      </Text>
+                    </View>
+
+                    <View className="gap-2.5 rounded-xl border border-border bg-surface/80 p-3.5">
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-xs text-ink-subtle">Document</Text>
+                        <Text className="text-xs font-bold text-ink" numberOfLines={1}>
+                          {selectedDocType?.name ?? 'None selected'}
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-xs text-ink-subtle">Fee</Text>
+                        <Text className="text-xs font-bold text-primary">
+                          {selectedDocType ? formatFee(selectedDocType.fee) : '—'}
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-xs text-ink-subtle">Requirements</Text>
+                        <Text className="text-xs font-semibold text-ink">
+                          {requiredCount > 0
+                            ? `${uploadedCount} / ${requiredCount} uploaded`
+                            : 'No file upload needed'}
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-xs text-ink-subtle">Payment</Text>
+                        <Text className="text-xs font-semibold text-ink">
+                          {selectedDocType && selectedDocType.fee <= 0
+                            ? 'Free of charge'
+                            : paymentMethod === 'gcash'
+                              ? 'Pay Now (GCash)'
+                              : 'Cash at Counter'}
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-xs text-ink-subtle">Pickup Slot</Text>
+                        <Text className="text-xs font-semibold text-ink" numberOfLines={1}>
+                          {selectedSlot
+                            ? `${formatSlotDate(selectedSlot.slot_date)} · ${formatTimeWindow(selectedSlot.time_window)}`
+                            : 'Book now or later'}
+                        </Text>
+                      </View>
+                      {barangay?.name ? (
+                        <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2">
+                          <Text className="text-xs text-ink-subtle">Barangay</Text>
+                          <Text className="text-xs font-semibold text-ink" numberOfLines={1}>
+                            {barangay.name}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {submitSection}
+                  </View>
+                </GlassSurface>
+              </View>
+            </View>
+          ) : (
+            <>
+              {step1Card}
+              {step2And3Section}
+              {step4And5Section}
+              {submitSection}
             </>
           )}
         </View>

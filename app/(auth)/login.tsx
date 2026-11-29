@@ -11,6 +11,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,9 +19,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import logoSource from '@/assets/images/logo.png';
 import { BotProtectionField } from '@/components/BotProtectionField';
 import { Button } from '@/components/Button';
+import { DesktopAuthShell } from '@/components/DesktopAuthShell';
 import { SettingsButton } from '@/components/SettingsModal';
 import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
+import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { sendPasswordReset } from '@/services/authService';
@@ -29,6 +32,8 @@ import type { BotVerifyResponse, OAuthProvider } from '@/types/database';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= DESKTOP_BREAKPOINT;
   const { signIn, signInWithOAuth, configError } = useAuth();
   const { colors, themeVars } = useTheme();
 
@@ -143,211 +148,245 @@ export default function LoginScreen() {
     }
   }
 
+  const formInputsSection = (
+    <View className="gap-3.5">
+      <View
+        className={`rounded-2xl border bg-surface-input px-4 py-3 ${
+          focusedField === 'email' ? 'border-primary' : 'border-transparent'
+        } ${submitting ? 'opacity-70' : ''}`}
+      >
+        <Text className="text-xs font-semibold text-primary">Email address</Text>
+        <TextInput
+          value={email}
+          onChangeText={setEmail}
+          placeholder="Enter email address"
+          placeholderTextColor={colors.inkSubtle}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoComplete="email"
+          editable={!submitting}
+          onFocus={() => setFocusedField('email')}
+          onBlur={() => setFocusedField(null)}
+          returnKeyType="next"
+          className="mt-1 min-h-[28px] p-0 text-base font-medium text-ink"
+          accessibilityLabel="Email address"
+        />
+      </View>
+
+      <View
+        className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
+          focusedField === 'password' ? 'border-primary' : 'border-transparent'
+        } ${submitting ? 'opacity-70' : ''}`}
+      >
+        <View className="flex-1">
+          <Text className="text-xs font-semibold text-primary">Password</Text>
+          <TextInput
+            value={password}
+            onChangeText={setPassword}
+            placeholder="Enter password"
+            placeholderTextColor={colors.inkSubtle}
+            secureTextEntry={passwordHidden}
+            autoCapitalize="none"
+            autoComplete="current-password"
+            editable={!submitting}
+            onFocus={() => setFocusedField('password')}
+            onBlur={() => setFocusedField(null)}
+            onSubmitEditing={() => {
+              if (canSubmit) void handleSubmit();
+            }}
+            returnKeyType="go"
+            className="mt-1 min-h-[28px] p-0 text-base font-medium text-ink"
+            accessibilityLabel="Password"
+          />
+        </View>
+
+        <Pressable
+          onPress={() => setPasswordHidden((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityLabel={passwordHidden ? 'Show password' : 'Hide password'}
+          hitSlop={10}
+          className="ml-2 p-1"
+        >
+          <MaterialIcons
+            name={passwordHidden ? 'visibility-off' : 'visibility'}
+            size={22}
+            color={colors.inkMuted}
+          />
+        </Pressable>
+      </View>
+
+      <Pressable
+        onPress={handleOpenResetModal}
+        accessibilityRole="button"
+        accessibilityLabel="Forgot your password"
+        hitSlop={8}
+        className="self-center py-1"
+      >
+        <Text className="text-sm font-semibold text-primary">Forgot your password?</Text>
+      </Pressable>
+
+      <BotProtectionField
+        key={botResetKey}
+        disabled={isBusy || Boolean(configError)}
+        verifiedToken={botVerification?.verifiedToken ?? null}
+        expiresAt={botVerification?.expiresAt ?? null}
+        onVerified={setBotVerification}
+        onReset={handleResetBotCheck}
+      />
+    </View>
+  );
+
+  const ctaSection = (
+    <View className="gap-4 pt-4">
+      <Pressable
+        onPress={() => void handleSubmit()}
+        disabled={!canSubmit}
+        accessibilityRole="button"
+        accessibilityLabel="Sign In"
+        accessibilityState={{ disabled: !canSubmit, busy: submitting }}
+        className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
+          !canSubmit && !submitting ? 'opacity-45' : ''
+        }`}
+        style={({ pressed }) => (pressed && canSubmit ? { opacity: 0.9 } : undefined)}
+      >
+        {submitting ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <Text className="text-base font-bold text-white">Sign In</Text>
+        )}
+      </Pressable>
+
+      <View className="flex-row items-center gap-3">
+        <View className="h-[1px] flex-1 bg-border" />
+        <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+          or continue with
+        </Text>
+        <View className="h-[1px] flex-1 bg-border" />
+      </View>
+
+      <SocialAuthButtons
+        mode="signin"
+        disabled={Boolean(configError) || submitting || !isHumanVerified}
+        loadingProvider={oauthProvider}
+        onPressProvider={(provider) => void handleOAuthLogin(provider)}
+        helperText={
+          !isHumanVerified
+            ? 'Complete Bot Protection above to unlock Sign In and Google.'
+            : undefined
+        }
+      />
+
+      <View className="flex-row items-center justify-center gap-1.5 pt-1">
+        <Text className="text-sm text-ink-muted">New resident?</Text>
+        <Link href="/(auth)/register" asChild>
+          <Pressable hitSlop={8}>
+            <Text className="text-sm font-semibold text-primary">Create an account</Text>
+          </Pressable>
+        </Link>
+      </View>
+
+      <Pressable
+        onPress={() => router.push('/(auth)/barangay-admin-request')}
+        accessibilityRole="button"
+        accessibilityLabel="Request Barangay Admin Access"
+        hitSlop={6}
+        className="py-1"
+      >
+        <Text className="text-center text-xs font-semibold text-primary">
+          Barangay Official? Request Admin Access
+        </Text>
+      </Pressable>
+    </View>
+  );
+
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-surface"
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView
-        className="flex-1"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingTop: insets.top + 14,
-          paddingBottom: insets.bottom + 24,
-          paddingHorizontal: 24,
-        }}
-      >
-        <View className="mx-auto w-full max-w-md flex-1 justify-between">
-          {/* Minimal top bar */}
-          <View className="flex-row items-center justify-between">
-            <Pressable
-              onPress={() => router.replace('/(auth)')}
-              accessibilityRole="button"
-              accessibilityLabel="Back to home"
-              hitSlop={8}
-              className="flex-row items-center gap-1.5 rounded-full py-1.5 pr-2"
-            >
-              <MaterialIcons name="arrow-back" size={20} color={colors.inkMuted} />
-              <Text className="text-sm font-medium text-ink-muted">Back</Text>
-            </Pressable>
-
-            <SettingsButton compact />
-          </View>
-
-          {/* Main centered content */}
-          <View className="my-auto gap-7 py-8">
-            {/* Centered Brand Identity */}
-            <View className="items-center gap-3">
-              <Image
-                source={logoSource}
-                resizeMode="contain"
-                style={{ width: 64, height: 64, borderRadius: 16 }}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <View className="items-center gap-0.5">
-                <Text className="text-3xl font-extrabold tracking-tight text-ink">DocuDash</Text>
-                <Text className="text-xs font-medium uppercase tracking-widest text-ink-subtle">
-                  Barangay Document Services
-                </Text>
-              </View>
+      {isDesktop ? (
+        <DesktopAuthShell
+          activeRoute="login"
+          headline="Welcome back to DocuDash."
+          subtitle="Track your barangay requests in real time, download GCash QR details, and claim at your counter window."
+          rightMaxWidth={460}
+        >
+          <View className="gap-5">
+            <View className="gap-1">
+              <Text className="text-2xl font-extrabold tracking-tight text-ink">Sign In</Text>
+              <Text className="text-sm text-ink-muted">
+                Access your Resident, Barangay Staff, or App Manager portal.
+              </Text>
             </View>
 
             {configError ? <Banner tone="warning" message={configError} /> : null}
             {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
-            {/* Cardless soft-filled banking inputs */}
-            <View className="gap-3.5">
-              <View
-                className={`rounded-2xl border bg-surface-input px-4 py-3 ${
-                  focusedField === 'email' ? 'border-primary' : 'border-transparent'
-                } ${submitting ? 'opacity-70' : ''}`}
-              >
-                <Text className="text-xs font-semibold text-primary">Email address</Text>
-                <TextInput
-                  value={email}
-                  onChangeText={setEmail}
-                  placeholder="Enter email address"
-                  placeholderTextColor={colors.inkSubtle}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  editable={!submitting}
-                  onFocus={() => setFocusedField('email')}
-                  onBlur={() => setFocusedField(null)}
-                  returnKeyType="next"
-                  className="mt-1 min-h-[28px] p-0 text-base font-medium text-ink"
-                  accessibilityLabel="Email address"
-                />
-              </View>
-
-              <View
-                className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
-                  focusedField === 'password' ? 'border-primary' : 'border-transparent'
-                } ${submitting ? 'opacity-70' : ''}`}
-              >
-                <View className="flex-1">
-                  <Text className="text-xs font-semibold text-primary">Password</Text>
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="Enter password"
-                    placeholderTextColor={colors.inkSubtle}
-                    secureTextEntry={passwordHidden}
-                    autoCapitalize="none"
-                    autoComplete="current-password"
-                    editable={!submitting}
-                    onFocus={() => setFocusedField('password')}
-                    onBlur={() => setFocusedField(null)}
-                    onSubmitEditing={() => {
-                      if (canSubmit) void handleSubmit();
-                    }}
-                    returnKeyType="go"
-                    className="mt-1 min-h-[28px] p-0 text-base font-medium text-ink"
-                    accessibilityLabel="Password"
-                  />
-                </View>
-
-                <Pressable
-                  onPress={() => setPasswordHidden((prev) => !prev)}
-                  accessibilityRole="button"
-                  accessibilityLabel={passwordHidden ? 'Show password' : 'Hide password'}
-                  hitSlop={10}
-                  className="ml-2 p-1"
-                >
-                  <MaterialIcons
-                    name={passwordHidden ? 'visibility-off' : 'visibility'}
-                    size={22}
-                    color={colors.inkMuted}
-                  />
-                </Pressable>
-              </View>
-
+            {formInputsSection}
+            {ctaSection}
+          </View>
+        </DesktopAuthShell>
+      ) : (
+        <ScrollView
+          className="flex-1"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingTop: insets.top + 14,
+            paddingBottom: insets.bottom + 24,
+            paddingHorizontal: 24,
+          }}
+        >
+          <View className="mx-auto w-full max-w-md flex-1 justify-between">
+            {/* Minimal top bar */}
+            <View className="flex-row items-center justify-between">
               <Pressable
-                onPress={handleOpenResetModal}
+                onPress={() => router.replace('/(auth)')}
                 accessibilityRole="button"
-                accessibilityLabel="Forgot your password"
+                accessibilityLabel="Back to home"
                 hitSlop={8}
-                className="self-center py-1"
+                className="flex-row items-center gap-1.5 rounded-full py-1.5 pr-2"
               >
-                <Text className="text-sm font-semibold text-primary">Forgot your password?</Text>
+                <MaterialIcons name="arrow-back" size={20} color={colors.inkMuted} />
+                <Text className="text-sm font-medium text-ink-muted">Back</Text>
               </Pressable>
 
-              <BotProtectionField
-                key={botResetKey}
-                disabled={isBusy || Boolean(configError)}
-                verifiedToken={botVerification?.verifiedToken ?? null}
-                expiresAt={botVerification?.expiresAt ?? null}
-                onVerified={setBotVerification}
-                onReset={handleResetBotCheck}
-              />
+              <SettingsButton compact />
             </View>
+
+            {/* Main centered content */}
+            <View className="my-auto gap-7 py-8">
+              {/* Centered Brand Identity */}
+              <View className="items-center gap-3">
+                <Image
+                  source={logoSource}
+                  resizeMode="contain"
+                  style={{ width: 64, height: 64, borderRadius: 16 }}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                />
+                <View className="items-center gap-0.5">
+                  <Text className="text-3xl font-extrabold tracking-tight text-ink">
+                    DocuDash
+                  </Text>
+                  <Text className="text-xs font-medium uppercase tracking-widest text-ink-subtle">
+                    Barangay Document Services
+                  </Text>
+                </View>
+              </View>
+
+              {configError ? <Banner tone="warning" message={configError} /> : null}
+              {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
+
+              {/* Cardless soft-filled banking inputs */}
+              {formInputsSection}
+            </View>
+
+            {/* Bottom-anchored CTA */}
+            {ctaSection}
           </View>
-
-          {/* Bottom-anchored CTA */}
-          <View className="gap-4 pt-4">
-            <Pressable
-              onPress={() => void handleSubmit()}
-              disabled={!canSubmit}
-              accessibilityRole="button"
-              accessibilityLabel="Sign In"
-              accessibilityState={{ disabled: !canSubmit, busy: submitting }}
-              className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
-                !canSubmit && !submitting ? 'opacity-45' : ''
-              }`}
-              style={({ pressed }) => (pressed && canSubmit ? { opacity: 0.9 } : undefined)}
-            >
-              {submitting ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text className="text-base font-bold text-white">Sign In</Text>
-              )}
-            </Pressable>
-
-            <View className="flex-row items-center gap-3">
-              <View className="h-[1px] flex-1 bg-border" />
-              <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-                or continue with
-              </Text>
-              <View className="h-[1px] flex-1 bg-border" />
-            </View>
-
-            <SocialAuthButtons
-              mode="signin"
-              disabled={Boolean(configError) || submitting || !isHumanVerified}
-              loadingProvider={oauthProvider}
-              onPressProvider={(provider) => void handleOAuthLogin(provider)}
-              helperText={
-                !isHumanVerified
-                  ? 'Complete Bot Protection above to unlock Sign In and Google.'
-                  : undefined
-              }
-            />
-
-            <View className="flex-row items-center justify-center gap-1.5 pt-1">
-              <Text className="text-sm text-ink-muted">New resident?</Text>
-              <Link href="/(auth)/register" asChild>
-                <Pressable hitSlop={8}>
-                  <Text className="text-sm font-semibold text-primary">Create an account</Text>
-                </Pressable>
-              </Link>
-            </View>
-
-            <Pressable
-              onPress={() => router.push('/(auth)/barangay-admin-request')}
-              accessibilityRole="button"
-              accessibilityLabel="Request Barangay Admin Access"
-              hitSlop={6}
-              className="py-1"
-            >
-              <Text className="text-center text-xs font-semibold text-primary">
-                Barangay Official? Request Admin Access
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      </ScrollView>
+        </ScrollView>
+      )}
 
       {/* Forgot Password Modal */}
       <Modal

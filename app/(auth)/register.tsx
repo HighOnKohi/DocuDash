@@ -10,12 +10,15 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
 import { BotProtectionField } from '@/components/BotProtectionField';
+import { DesktopAuthTopBar } from '@/components/DesktopAuthShell';
+import { GlassSurface } from '@/components/GlassSurface';
 import {
   INITIAL_PHILIPPINE_ADDRESS_VALUE,
   PhilippineAddressFields,
@@ -27,6 +30,7 @@ import { SettingsButton } from '@/components/SettingsModal';
 import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
 import { TermsModal } from '@/components/TermsModal';
+import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { toServiceError } from '@/services/supabase';
@@ -34,6 +38,8 @@ import type { BotVerifyResponse, OAuthProvider } from '@/types/database';
 
 export default function RegisterScreen() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= DESKTOP_BREAKPOINT;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const { signUp, signInWithOAuth, configError } = useAuth();
   const { colors } = useTheme();
@@ -188,400 +194,476 @@ export default function RegisterScreen() {
     }
   }
 
+  const confirmationView = confirmationEmail ? (
+    <View className="my-auto items-center gap-5 py-8">
+      <View className="h-16 w-16 items-center justify-center rounded-2xl bg-primary-50">
+        <MaterialIcons name="mark-email-read" size={34} color={colors.primary} />
+      </View>
+      <View className="items-center gap-1.5">
+        <Text className="text-center text-2xl font-extrabold text-ink">Verify your email</Text>
+        <Text className="text-center text-sm text-ink-muted">
+          One quick step before submitting document requests.
+        </Text>
+      </View>
+      <View className="w-full">
+        <Banner
+          tone="success"
+          message={`We sent a verification link to ${confirmationEmail}. Confirm your email, then sign in to your resident account.`}
+        />
+      </View>
+      <Pressable
+        onPress={() => router.replace('/(auth)/login')}
+        accessibilityRole="button"
+        accessibilityLabel="Go to Sign In"
+        className="mt-2 min-h-[54px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
+        style={({ pressed }) => (pressed ? { opacity: 0.9 } : undefined)}
+      >
+        <Text className="text-base font-bold text-white">Go to Sign In</Text>
+      </Pressable>
+    </View>
+  ) : null;
+
+  const verificationSection = (
+    <View className="gap-4">
+      <BotProtectionField
+        key={botResetKey}
+        disabled={isBusy || Boolean(configError)}
+        verifiedToken={botVerification?.verifiedToken ?? null}
+        expiresAt={botVerification?.expiresAt ?? null}
+        onVerified={setBotVerification}
+        onReset={handleResetBotCheck}
+      />
+
+      <SocialAuthButtons
+        mode="signup"
+        disabled={Boolean(configError) || submitting || !isHumanVerified}
+        loadingProvider={oauthProvider}
+        onPressProvider={(provider) => void handleOAuthSignUp(provider)}
+        helperText={
+          isHumanVerified
+            ? 'Signing up with Google will still ask you to enter your resident details, barangay address, and RA 10173 consent on the next step.'
+            : 'Complete Bot Protection above first to unlock Google or Email registration.'
+        }
+      />
+
+      <View className="flex-row items-center gap-3 pt-1">
+        <View className="h-[1px] flex-1 bg-border" />
+        <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+          or register with email &amp; password
+        </Text>
+        <View className="h-[1px] flex-1 bg-border" />
+      </View>
+    </View>
+  );
+
+  const personalDetailsSection = (
+    <View className="gap-3">
+      <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+        Personal Details
+      </Text>
+
+      <View
+        className={`rounded-2xl border bg-surface-input px-4 py-3 ${
+          focusedField === 'fullName' ? 'border-primary' : 'border-transparent'
+        } ${isBusy ? 'opacity-70' : ''}`}
+      >
+        <Text className="text-xs font-semibold text-primary">Full name</Text>
+        <TextInput
+          value={fullName}
+          onChangeText={setFullName}
+          placeholder="Juan Dela Cruz"
+          placeholderTextColor={colors.inkSubtle}
+          autoCapitalize="words"
+          autoComplete="name"
+          maxLength={120}
+          editable={!isBusy}
+          onFocus={() => setFocusedField('fullName')}
+          onBlur={() => setFocusedField(null)}
+          className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
+          accessibilityLabel="Full name"
+        />
+      </View>
+
+      <View
+        className={`rounded-2xl border bg-surface-input px-4 py-3 ${
+          focusedField === 'email' ? 'border-primary' : 'border-transparent'
+        } ${isBusy ? 'opacity-70' : ''}`}
+      >
+        <Text className="text-xs font-semibold text-primary">Email address</Text>
+        <TextInput
+          value={email}
+          onChangeText={setEmail}
+          placeholder="Enter email address"
+          placeholderTextColor={colors.inkSubtle}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoComplete="email"
+          editable={!isBusy}
+          onFocus={() => setFocusedField('email')}
+          onBlur={() => setFocusedField(null)}
+          className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
+          accessibilityLabel="Email address"
+        />
+      </View>
+
+      <View className="gap-1">
+        <View
+          className={`rounded-2xl border bg-surface-input px-4 py-3 ${
+            focusedField === 'contact' ? 'border-primary' : 'border-transparent'
+          } ${isBusy ? 'opacity-70' : ''}`}
+        >
+          <Text className="text-xs font-semibold text-primary">Contact number</Text>
+          <TextInput
+            value={contactNumber}
+            onChangeText={setContactNumber}
+            placeholder="09171234567"
+            placeholderTextColor={colors.inkSubtle}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            editable={!isBusy}
+            onFocus={() => setFocusedField('contact')}
+            onBlur={() => setFocusedField(null)}
+            className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
+            accessibilityLabel="Contact number"
+          />
+        </View>
+        <Text className="px-1 text-xs text-ink-subtle">
+          Philippine mobile or landline (e.g. 09171234567 or +639171234567)
+        </Text>
+      </View>
+    </View>
+  );
+
+  const securitySection = (
+    <View className="gap-3">
+      <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+        Account Security
+      </Text>
+
+      <View
+        className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
+          focusedField === 'password' ? 'border-primary' : 'border-transparent'
+        } ${isBusy ? 'opacity-70' : ''}`}
+      >
+        <View className="flex-1">
+          <Text className="text-xs font-semibold text-primary">Password</Text>
+          <TextInput
+            value={password}
+            onChangeText={setPassword}
+            placeholder="At least 8 characters"
+            placeholderTextColor={colors.inkSubtle}
+            secureTextEntry={passwordHidden}
+            autoCapitalize="none"
+            autoComplete="new-password"
+            editable={!isBusy}
+            onFocus={() => setFocusedField('password')}
+            onBlur={() => setFocusedField(null)}
+            className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
+            accessibilityLabel="Password"
+          />
+        </View>
+        <Pressable
+          onPress={() => setPasswordHidden((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityLabel={passwordHidden ? 'Show password' : 'Hide password'}
+          hitSlop={10}
+          className="ml-2 p-1"
+        >
+          <MaterialIcons
+            name={passwordHidden ? 'visibility-off' : 'visibility'}
+            size={22}
+            color={colors.inkMuted}
+          />
+        </Pressable>
+      </View>
+
+      <View
+        className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
+          focusedField === 'confirmPassword' ? 'border-primary' : 'border-transparent'
+        } ${isBusy ? 'opacity-70' : ''}`}
+      >
+        <View className="flex-1">
+          <Text className="text-xs font-semibold text-primary">Confirm password</Text>
+          <TextInput
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            placeholder="Re-enter your password"
+            placeholderTextColor={colors.inkSubtle}
+            secureTextEntry={confirmHidden}
+            autoCapitalize="none"
+            autoComplete="new-password"
+            editable={!isBusy}
+            onFocus={() => setFocusedField('confirmPassword')}
+            onBlur={() => setFocusedField(null)}
+            className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
+            accessibilityLabel="Confirm password"
+          />
+        </View>
+        <Pressable
+          onPress={() => setConfirmHidden((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityLabel={confirmHidden ? 'Show password' : 'Hide password'}
+          hitSlop={10}
+          className="ml-2 p-1"
+        >
+          <MaterialIcons
+            name={confirmHidden ? 'visibility-off' : 'visibility'}
+            size={22}
+            color={colors.inkMuted}
+          />
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  const privacyTermsSection = (
+    <View className="gap-3">
+      <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+        Privacy &amp; Terms
+      </Text>
+
+      <View className="flex-row items-start gap-3 rounded-2xl bg-surface-input p-4">
+        <Pressable
+          onPress={() => setPrivacyConsentAccepted((prev) => !prev)}
+          disabled={isBusy}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: privacyConsentAccepted }}
+          accessibilityLabel="I consent to the processing of my personal data under RA 10173"
+          hitSlop={6}
+        >
+          <MaterialIcons
+            name={privacyConsentAccepted ? 'check-box' : 'check-box-outline-blank'}
+            size={22}
+            color={privacyConsentAccepted ? colors.primary : colors.inkSubtle}
+          />
+        </Pressable>
+        <View className="flex-1 gap-1">
+          <Text className="text-xs font-bold text-ink">Data Privacy Consent (RA 10173)</Text>
+          <Text className="text-xs leading-5 text-ink-muted">
+            I consent to the Barangay Office processing my details and valid IDs solely for document
+            fulfillment under the{' '}
+            <Text
+              onPress={() => setPrivacyModalVisible(true)}
+              accessibilityRole="link"
+              className="font-bold text-primary underline"
+            >
+              Privacy Policy
+            </Text>
+            . Files are stored privately and purged 30 days after completion or rejection.
+          </Text>
+        </View>
+      </View>
+
+      <View className="flex-row items-start gap-3 rounded-2xl bg-surface-input p-4">
+        <Pressable
+          onPress={() => setTermsAccepted((prev) => !prev)}
+          disabled={isBusy}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: termsAccepted }}
+          accessibilityLabel="I agree to the DocuDash Terms and Conditions"
+          hitSlop={6}
+        >
+          <MaterialIcons
+            name={termsAccepted ? 'check-box' : 'check-box-outline-blank'}
+            size={22}
+            color={termsAccepted ? colors.primary : colors.inkSubtle}
+          />
+        </Pressable>
+        <Text className="flex-1 text-xs font-medium leading-5 text-ink">
+          I have read and agree to the{' '}
+          <Text
+            onPress={() => setTermsModalVisible(true)}
+            accessibilityRole="link"
+            className="font-bold text-primary underline"
+          >
+            Terms &amp; Conditions
+          </Text>{' '}
+          governing DocuDash barangay document pre-processing and counter pickup.
+        </Text>
+      </View>
+    </View>
+  );
+
+  const submitSection = (
+    <View className="gap-4 pt-2">
+      <Pressable
+        onPress={() => void handleSubmit()}
+        disabled={Boolean(configError) || isBusy}
+        accessibilityRole="button"
+        accessibilityLabel="Create Account"
+        accessibilityState={{
+          disabled: Boolean(configError) || isBusy,
+          busy: submitting,
+        }}
+        className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
+          configError ? 'opacity-45' : ''
+        }`}
+        style={({ pressed }) =>
+          pressed && !configError && !isBusy ? { opacity: 0.9 } : undefined
+        }
+      >
+        {submitting ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <Text className="text-base font-bold text-white">Create Account</Text>
+        )}
+      </Pressable>
+
+      <View className="flex-row items-center justify-center gap-1.5">
+        <Text className="text-sm text-ink-muted">Already have an account?</Text>
+        <Link href="/(auth)/login" asChild>
+          <Pressable hitSlop={8}>
+            <Text className="text-sm font-semibold text-primary">Sign in</Text>
+          </Pressable>
+        </Link>
+      </View>
+    </View>
+  );
+
   return (
     <KeyboardAvoidingView
-      className="flex-1 bg-surface"
+      className="flex-1 bg-surface-muted"
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView
-        ref={scrollRef}
-        className="flex-1"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingTop: insets.top + 14,
-          paddingBottom: insets.bottom + 28,
-          paddingHorizontal: 24,
-        }}
-      >
-        <View className="mx-auto w-full max-w-md flex-1 justify-between gap-6">
-          {/* Minimal top bar */}
-          <View className="flex-row items-center justify-between gap-2">
-            <Pressable
-              onPress={() => router.replace('/(auth)')}
-              accessibilityRole="button"
-              accessibilityLabel="Back to home"
-              hitSlop={8}
-              className="flex-row items-center gap-1.5 rounded-full py-1.5 pr-2"
-            >
-              <MaterialIcons name="arrow-back" size={20} color={colors.inkMuted} />
-              <Text className="text-sm font-medium text-ink-muted">Back</Text>
-            </Pressable>
-
-            <SettingsButton compact />
-          </View>
-
-          {confirmationEmail ? (
-            <View className="my-auto items-center gap-5 py-8">
-              <View className="h-16 w-16 items-center justify-center rounded-2xl bg-primary-50">
-                <MaterialIcons name="mark-email-read" size={34} color={colors.primary} />
-              </View>
-              <View className="items-center gap-1.5">
-                <Text className="text-center text-2xl font-extrabold text-ink">
-                  Verify your email
-                </Text>
-                <Text className="text-center text-sm text-ink-muted">
-                  One quick step before submitting document requests.
-                </Text>
-              </View>
-              <View className="w-full">
-                <Banner
-                  tone="success"
-                  message={`We sent a verification link to ${confirmationEmail}. Confirm your email, then sign in to your resident account.`}
-                />
-              </View>
-              <Pressable
-                onPress={() => router.replace('/(auth)/login')}
-                accessibilityRole="button"
-                accessibilityLabel="Go to Sign In"
-                className="mt-2 min-h-[54px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
-                style={({ pressed }) => (pressed ? { opacity: 0.9 } : undefined)}
-              >
-                <Text className="text-base font-bold text-white">Go to Sign In</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <>
-              {/* Centered Brand Header */}
-              <View className="items-center gap-2.5 pt-2">
-                <Image
-                  source={logoSource}
-                  resizeMode="contain"
-                  style={{ width: 56, height: 56, borderRadius: 14 }}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                />
-                <View className="items-center gap-0.5">
-                  <Text className="text-2xl font-extrabold tracking-tight text-ink">
-                    Create Account
-                  </Text>
-                  <Text className="text-center text-sm text-ink-muted">
-                    Register to request barangay documents online.
-                  </Text>
-                </View>
-              </View>
-
-              {configError ? <Banner tone="warning" message={configError} /> : null}
-              {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
-
-              {/* Human verification + Social OAuth */}
-              <View className="gap-4">
-                <BotProtectionField
-                  key={botResetKey}
-                  disabled={isBusy || Boolean(configError)}
-                  verifiedToken={botVerification?.verifiedToken ?? null}
-                  expiresAt={botVerification?.expiresAt ?? null}
-                  onVerified={setBotVerification}
-                  onReset={handleResetBotCheck}
-                />
-
-                <SocialAuthButtons
-                  mode="signup"
-                  disabled={Boolean(configError) || submitting || !isHumanVerified}
-                  loadingProvider={oauthProvider}
-                  onPressProvider={(provider) => void handleOAuthSignUp(provider)}
-                  helperText={
-                    isHumanVerified
-                      ? 'Signing up with Google will still ask you to enter your resident details, barangay address, and RA 10173 consent on the next step.'
-                      : 'Complete Bot Protection above first to unlock Google or Email registration.'
-                  }
-                />
-
-                <View className="flex-row items-center gap-3 pt-1">
-                  <View className="h-[1px] flex-1 bg-border" />
-                  <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-                    or register with email &amp; password
-                  </Text>
-                  <View className="h-[1px] flex-1 bg-border" />
-                </View>
-              </View>
-
-              {/* Form sections */}
-              <View className="gap-6">
-                {/* 1. Personal Details */}
-                <View className="gap-3">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                    Personal Details
-                  </Text>
-
-                  <View
-                    className={`rounded-2xl border bg-surface-input px-4 py-3 ${
-                      focusedField === 'fullName' ? 'border-primary' : 'border-transparent'
-                    } ${isBusy ? 'opacity-70' : ''}`}
-                  >
-                    <Text className="text-xs font-semibold text-primary">Full name</Text>
-                    <TextInput
-                      value={fullName}
-                      onChangeText={setFullName}
-                      placeholder="Juan Dela Cruz"
-                      placeholderTextColor={colors.inkSubtle}
-                      autoCapitalize="words"
-                      autoComplete="name"
-                      maxLength={120}
-                      editable={!isBusy}
-                      onFocus={() => setFocusedField('fullName')}
-                      onBlur={() => setFocusedField(null)}
-                      className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
-                      accessibilityLabel="Full name"
-                    />
-                  </View>
-
-                  <View
-                    className={`rounded-2xl border bg-surface-input px-4 py-3 ${
-                      focusedField === 'email' ? 'border-primary' : 'border-transparent'
-                    } ${isBusy ? 'opacity-70' : ''}`}
-                  >
-                    <Text className="text-xs font-semibold text-primary">Email address</Text>
-                    <TextInput
-                      value={email}
-                      onChangeText={setEmail}
-                      placeholder="juan.delacruz@example.com"
-                      placeholderTextColor={colors.inkSubtle}
-                      keyboardType="email-address"
-                      autoCapitalize="none"
-                      autoComplete="email"
-                      editable={!isBusy}
-                      onFocus={() => setFocusedField('email')}
-                      onBlur={() => setFocusedField(null)}
-                      className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
-                      accessibilityLabel="Email address"
-                    />
-                  </View>
-
-                  <View className="gap-1">
-                    <View
-                      className={`rounded-2xl border bg-surface-input px-4 py-3 ${
-                        focusedField === 'contact' ? 'border-primary' : 'border-transparent'
-                      } ${isBusy ? 'opacity-70' : ''}`}
-                    >
-                      <Text className="text-xs font-semibold text-primary">Contact number</Text>
-                      <TextInput
-                        value={contactNumber}
-                        onChangeText={setContactNumber}
-                        placeholder="09171234567"
-                        placeholderTextColor={colors.inkSubtle}
-                        keyboardType="phone-pad"
-                        autoComplete="tel"
-                        editable={!isBusy}
-                        onFocus={() => setFocusedField('contact')}
-                        onBlur={() => setFocusedField(null)}
-                        className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
-                        accessibilityLabel="Contact number"
-                      />
-                    </View>
-                    <Text className="px-1 text-xs text-ink-subtle">
-                      Philippine mobile or landline (e.g. 09171234567 or +639171234567)
-                    </Text>
-                  </View>
-                </View>
-
-                {/* 2. Philippine Address */}
-                <PhilippineAddressFields
-                  value={addressValue}
-                  onChange={setAddressValue}
-                  disabled={isBusy}
-                />
-
-                {/* 3. Account Security */}
-                <View className="gap-3">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                    Account Security
-                  </Text>
-
-                  <View
-                    className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
-                      focusedField === 'password' ? 'border-primary' : 'border-transparent'
-                    } ${isBusy ? 'opacity-70' : ''}`}
-                  >
-                    <View className="flex-1">
-                      <Text className="text-xs font-semibold text-primary">Password</Text>
-                      <TextInput
-                        value={password}
-                        onChangeText={setPassword}
-                        placeholder="At least 8 characters"
-                        placeholderTextColor={colors.inkSubtle}
-                        secureTextEntry={passwordHidden}
-                        autoCapitalize="none"
-                        autoComplete="new-password"
-                        editable={!isBusy}
-                        onFocus={() => setFocusedField('password')}
-                        onBlur={() => setFocusedField(null)}
-                        className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
-                        accessibilityLabel="Password"
-                      />
-                    </View>
-                    <Pressable
-                      onPress={() => setPasswordHidden((prev) => !prev)}
-                      accessibilityRole="button"
-                      accessibilityLabel={passwordHidden ? 'Show password' : 'Hide password'}
-                      hitSlop={10}
-                      className="ml-2 p-1"
-                    >
-                      <MaterialIcons
-                        name={passwordHidden ? 'visibility-off' : 'visibility'}
-                        size={22}
-                        color={colors.inkMuted}
-                      />
-                    </Pressable>
-                  </View>
-
-                  <View
-                    className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
-                      focusedField === 'confirmPassword' ? 'border-primary' : 'border-transparent'
-                    } ${isBusy ? 'opacity-70' : ''}`}
-                  >
-                    <View className="flex-1">
-                      <Text className="text-xs font-semibold text-primary">Confirm password</Text>
-                      <TextInput
-                        value={confirmPassword}
-                        onChangeText={setConfirmPassword}
-                        placeholder="Re-enter your password"
-                        placeholderTextColor={colors.inkSubtle}
-                        secureTextEntry={confirmHidden}
-                        autoCapitalize="none"
-                        autoComplete="new-password"
-                        editable={!isBusy}
-                        onFocus={() => setFocusedField('confirmPassword')}
-                        onBlur={() => setFocusedField(null)}
-                        className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
-                        accessibilityLabel="Confirm password"
-                      />
-                    </View>
-                    <Pressable
-                      onPress={() => setConfirmHidden((prev) => !prev)}
-                      accessibilityRole="button"
-                      accessibilityLabel={confirmHidden ? 'Show password' : 'Hide password'}
-                      hitSlop={10}
-                      className="ml-2 p-1"
-                    >
-                      <MaterialIcons
-                        name={confirmHidden ? 'visibility-off' : 'visibility'}
-                        size={22}
-                        color={colors.inkMuted}
-                      />
-                    </Pressable>
-                  </View>
-                </View>
-
-                {/* 4. Privacy & Terms */}
-                <View className="gap-3">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                    Privacy &amp; Terms
-                  </Text>
-
-                  <View className="flex-row items-start gap-3 rounded-2xl bg-surface-input p-4">
-                    <Pressable
-                      onPress={() => setPrivacyConsentAccepted((prev) => !prev)}
-                      disabled={isBusy}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: privacyConsentAccepted }}
-                      accessibilityLabel="I consent to the processing of my personal data under RA 10173"
-                      hitSlop={6}
-                    >
-                      <MaterialIcons
-                        name={privacyConsentAccepted ? 'check-box' : 'check-box-outline-blank'}
-                        size={22}
-                        color={privacyConsentAccepted ? colors.primary : colors.inkSubtle}
-                      />
-                    </Pressable>
-                    <View className="flex-1 gap-1">
-                      <Text className="text-xs font-bold text-ink">
-                        Data Privacy Consent (RA 10173)
-                      </Text>
-                      <Text className="text-xs leading-5 text-ink-muted">
-                        I consent to the Barangay Office processing my details and valid IDs solely
-                        for document fulfillment under the{' '}
-                        <Text
-                          onPress={() => setPrivacyModalVisible(true)}
-                          accessibilityRole="link"
-                          className="font-bold text-primary underline"
-                        >
-                          Privacy Policy
+      {isDesktop ? (
+        <View className="flex-1 bg-surface-muted">
+          <DesktopAuthTopBar activeRoute="register" />
+          <ScrollView
+            ref={scrollRef}
+            className="flex-1"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              flexGrow: 1,
+              paddingHorizontal: 32,
+              paddingVertical: 32,
+              paddingBottom: insets.bottom + 40,
+            }}
+          >
+            <View className="mx-auto w-full max-w-5xl">
+              <GlassSurface intensity="prominent" borderRadius={24} style={{ padding: 32 }}>
+                {confirmationView ? (
+                  <View className="mx-auto w-full max-w-md">{confirmationView}</View>
+                ) : (
+                  <View className="gap-6">
+                    <View className="flex-row items-center justify-between gap-4 border-b border-border pb-5">
+                      <View className="gap-1">
+                        <Text className="text-2xl font-extrabold tracking-tight text-ink">
+                          Create Resident Account
                         </Text>
-                        . Files are stored privately and purged 30 days after completion or
-                        rejection.
-                      </Text>
+                        <Text className="text-sm text-ink-muted">
+                          Verify via Cloudflare Turnstile, then register with Google or fill in your
+                          barangay details below.
+                        </Text>
+                      </View>
+                      <Image
+                        source={logoSource}
+                        resizeMode="contain"
+                        style={{ width: 48, height: 48, borderRadius: 12 }}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no"
+                      />
+                    </View>
+
+                    {configError ? <Banner tone="warning" message={configError} /> : null}
+                    {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
+
+                    <View className="flex-row items-start gap-8">
+                      <View className="flex-1 gap-6">
+                        {verificationSection}
+                        {personalDetailsSection}
+                        {securitySection}
+                      </View>
+
+                      <View className="flex-1 gap-6">
+                        <PhilippineAddressFields
+                          value={addressValue}
+                          onChange={setAddressValue}
+                          disabled={isBusy}
+                        />
+                        {privacyTermsSection}
+                        {submitSection}
+                      </View>
                     </View>
                   </View>
+                )}
+              </GlassSurface>
+            </View>
+          </ScrollView>
+        </View>
+      ) : (
+        <ScrollView
+          ref={scrollRef}
+          className="flex-1 bg-surface"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingTop: insets.top + 14,
+            paddingBottom: insets.bottom + 28,
+            paddingHorizontal: 24,
+          }}
+        >
+          <View className="mx-auto w-full max-w-md flex-1 justify-between gap-6">
+            {/* Minimal top bar */}
+            <View className="flex-row items-center justify-between gap-2">
+              <Pressable
+                onPress={() => router.replace('/(auth)')}
+                accessibilityRole="button"
+                accessibilityLabel="Back to home"
+                hitSlop={8}
+                className="flex-row items-center gap-1.5 rounded-full py-1.5 pr-2"
+              >
+                <MaterialIcons name="arrow-back" size={20} color={colors.inkMuted} />
+                <Text className="text-sm font-medium text-ink-muted">Back</Text>
+              </Pressable>
 
-                  <View className="flex-row items-start gap-3 rounded-2xl bg-surface-input p-4">
-                    <Pressable
-                      onPress={() => setTermsAccepted((prev) => !prev)}
-                      disabled={isBusy}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: termsAccepted }}
-                      accessibilityLabel="I agree to the DocuDash Terms and Conditions"
-                      hitSlop={6}
-                    >
-                      <MaterialIcons
-                        name={termsAccepted ? 'check-box' : 'check-box-outline-blank'}
-                        size={22}
-                        color={termsAccepted ? colors.primary : colors.inkSubtle}
-                      />
-                    </Pressable>
-                    <Text className="flex-1 text-xs font-medium leading-5 text-ink">
-                      I have read and agree to the{' '}
-                      <Text
-                        onPress={() => setTermsModalVisible(true)}
-                        accessibilityRole="link"
-                        className="font-bold text-primary underline"
-                      >
-                        Terms &amp; Conditions
-                      </Text>{' '}
-                      governing DocuDash barangay document pre-processing and counter pickup.
+              <SettingsButton compact />
+            </View>
+
+            {confirmationView ?? (
+              <>
+                {/* Centered Brand Header */}
+                <View className="items-center gap-2.5 pt-2">
+                  <Image
+                    source={logoSource}
+                    resizeMode="contain"
+                    style={{ width: 56, height: 56, borderRadius: 14 }}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                  <View className="items-center gap-0.5">
+                    <Text className="text-2xl font-extrabold tracking-tight text-ink">
+                      Create Account
+                    </Text>
+                    <Text className="text-center text-sm text-ink-muted">
+                      Register to request barangay documents online.
                     </Text>
                   </View>
                 </View>
-              </View>
 
-              {/* Bottom CTA zone */}
-              <View className="gap-4 pt-2">
-                <Pressable
-                  onPress={() => void handleSubmit()}
-                  disabled={Boolean(configError) || isBusy}
-                  accessibilityRole="button"
-                  accessibilityLabel="Create Account"
-                  accessibilityState={{
-                    disabled: Boolean(configError) || isBusy,
-                    busy: submitting,
-                  }}
-                  className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
-                    configError ? 'opacity-45' : ''
-                  }`}
-                  style={({ pressed }) =>
-                    pressed && !configError && !isBusy ? { opacity: 0.9 } : undefined
-                  }
-                >
-                  {submitting ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text className="text-base font-bold text-white">Create Account</Text>
-                  )}
-                </Pressable>
+                {configError ? <Banner tone="warning" message={configError} /> : null}
+                {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
-                <View className="flex-row items-center justify-center gap-1.5">
-                  <Text className="text-sm text-ink-muted">Already have an account?</Text>
-                  <Link href="/(auth)/login" asChild>
-                    <Pressable hitSlop={8}>
-                      <Text className="text-sm font-semibold text-primary">Sign in</Text>
-                    </Pressable>
-                  </Link>
+                {verificationSection}
+
+                {/* Form sections */}
+                <View className="gap-6">
+                  {personalDetailsSection}
+                  <PhilippineAddressFields
+                    value={addressValue}
+                    onChange={setAddressValue}
+                    disabled={isBusy}
+                  />
+                  {securitySection}
+                  {privacyTermsSection}
                 </View>
-              </View>
-            </>
-          )}
-        </View>
-      </ScrollView>
+
+                {/* Bottom CTA zone */}
+                {submitSection}
+              </>
+            )}
+          </View>
+        </ScrollView>
+      )}
 
       <PrivacyPolicyModal
         visible={privacyModalVisible}

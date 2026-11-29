@@ -3,6 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { TextField } from '@/components/TextField';
 import { addDaysToDate, formatSlotDate, formatTimeWindow } from '@/constants/format';
@@ -247,7 +248,7 @@ export default function AdminSchedulesScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
-      contentContainerStyle={{ padding: 24, paddingBottom: 44 }}
+      contentContainerStyle={{ padding: 24, paddingBottom: FLOATING_NAV_CLEARANCE }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}

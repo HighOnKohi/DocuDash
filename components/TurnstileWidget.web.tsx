@@ -162,7 +162,7 @@ export function TurnstileWidget({
 
             if (normalizedCode === '110200') {
               onErrorRef.current(
-                `Cloudflare Turnstile is not authorized for "${hostname}" (error 110200). Switched to the built-in security check.`,
+                `Cloudflare Turnstile is not authorized for "${hostname}" (error 110200). Add this hostname in Cloudflare Turnstile settings.`,
                 normalizedCode
               );
               return;
@@ -170,7 +170,7 @@ export function TurnstileWidget({
 
             onErrorRef.current(
               normalizedCode
-                ? `Cloudflare Turnstile error (${normalizedCode}). You can retry or switch to the built-in check.`
+                ? `Cloudflare Turnstile error (${normalizedCode}). Please retry.`
                 : 'Cloudflare Turnstile could not complete verification.',
               normalizedCode
             );

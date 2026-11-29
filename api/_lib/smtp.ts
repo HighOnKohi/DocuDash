@@ -283,9 +283,9 @@ function renderBarangayAdminEmailHtml(params: BarangayAdminEmailParams): string 
 }
 
 /**
- * Emails a Barangay Admin onboarding application to DocuDash administrators
- * (default `docudash.app@gmail.com`). Falls back to `{ sent: false }` if SMTP
- * credentials are not configured.
+ * Emails a Barangay Admin onboarding application to the configured DocuDash
+ * onboarding inbox. Falls back to `{ sent: false }` if SMTP credentials are not
+ * configured.
  */
 export async function sendBarangayAdminRequestEmail(
   params: BarangayAdminEmailParams
@@ -347,7 +347,7 @@ export async function sendBarangayAdminRequestEmail(
       throw new HttpError(
         502,
         'email_delivery_failed',
-        'Unable to email docudash.app@gmail.com right now. Please try again shortly.'
+        'Unable to send the onboarding request email right now. Please try again shortly.'
       );
     } finally {
       transporter.close();
