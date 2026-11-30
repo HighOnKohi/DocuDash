@@ -101,10 +101,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // 1. Collect all resident requests and attachment paths before cascading delete.
+    // 1. Collect all resident requests and attachment/payment-proof paths before cascading delete.
     const { data: residentRequests, error: requestsError } = await supabaseAdmin
       .from('requests')
-      .select('id')
+      .select('id, payment_proof_path')
       .eq('resident_id', caller.userId);
 
     if (requestsError) {
@@ -117,6 +117,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     const requestIds = (residentRequests ?? []).map((row) => row.id);
     const storagePaths = new Set<string>();
+
+    for (const row of residentRequests ?? []) {
+      if (row.payment_proof_path) {
+        storagePaths.add(row.payment_proof_path);
+      }
+    }
 
     if (requestIds.length > 0) {
       const { data: attachments, error: attachmentsError } = await supabaseAdmin

@@ -14,7 +14,11 @@ export class HttpError extends Error {
   }
 }
 
-const DEFAULT_ALLOWED_ORIGINS = ['https://docu-dash-ph.vercel.app'];
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://www.docudash-ph.online',
+  'https://docudash-ph.online',
+  'https://docu-dash-ph.vercel.app',
+];
 
 function getAllowedOrigins(): string[] {
   const raw = process.env.ALLOWED_ORIGINS ?? '';
@@ -25,15 +29,42 @@ function getAllowedOrigins(): string[] {
   return Array.from(new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured]));
 }
 
+function normalizeHostHeader(value: string | string[] | undefined): string[] {
+  const raw = Array.isArray(value) ? value.join(',') : (value ?? '');
+  return raw
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 function isSameOriginRequest(req: VercelRequest, origin: string): boolean {
-  const host = req.headers.host;
-  if (!host) return false;
+  const candidateHosts = [
+    ...normalizeHostHeader(req.headers.host),
+    ...normalizeHostHeader(req.headers['x-forwarded-host']).slice(0, 1),
+  ];
+  if (candidateHosts.length === 0) return false;
   try {
-    const parsed = new URL(origin);
-    return parsed.host.toLowerCase() === host.toLowerCase();
+    const parsedHost = new URL(origin).host.toLowerCase();
+    return candidateHosts.includes(parsedHost);
   } catch {
     return false;
   }
+}
+
+function isLoopbackHttpOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedLocalDevOrigin(origin: string, allowedOrigins: string[]): boolean {
+  return isLoopbackHttpOrigin(origin) && allowedOrigins.some(isLoopbackHttpOrigin);
 }
 
 function applySecurityHeaders(res: VercelResponse): void {
@@ -62,7 +93,10 @@ export function applyCors(
 
   if (origin) {
     const allowedOrigins = getAllowedOrigins();
-    const isAllowed = allowedOrigins.includes(origin) || isSameOriginRequest(req, origin);
+    const isAllowed =
+      allowedOrigins.includes(origin) ||
+      isSameOriginRequest(req, origin) ||
+      isAllowedLocalDevOrigin(origin, allowedOrigins);
 
     if (!isAllowed) {
       sendError(res, 403, 'origin_not_allowed', 'Request origin is not permitted.');

@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { Tabs } from 'expo-router';
-import type { ComponentProps } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { router, Tabs, useSegments } from 'expo-router';
+import { useRef, type ComponentProps, type ComponentRef } from 'react';
+import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/BrandMark';
@@ -9,7 +9,7 @@ import {
   FloatingPillNavBar,
   type FloatingPillNavItem,
 } from '@/components/FloatingPillNavBar';
-import { GlassSurface } from '@/components/GlassSurface';
+import { GlassBlurTarget, GlassSurface } from '@/components/GlassSurface';
 import { NotificationBellButton } from '@/components/NotificationInboxModal';
 import { SettingsButton } from '@/components/SettingsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
@@ -174,18 +174,58 @@ function renderResidentTabBar(props: TabBarProps) {
   return <ResidentTabBar {...props} />;
 }
 
+function renderHiddenTabBar() {
+  return null;
+}
+
+const MOBILE_TAB_ITEMS: {
+  key: 'index' | 'request-new' | 'profile';
+  label: string;
+  icon: MaterialIconName;
+  href: '/(resident)/(tabs)' | '/(resident)/(tabs)/request-new' | '/(resident)/(tabs)/profile';
+}[] = [
+  { key: 'index', label: 'Dashboard', icon: 'dashboard', href: '/(resident)/(tabs)' },
+  {
+    key: 'request-new',
+    label: 'New Request',
+    icon: 'post-add',
+    href: '/(resident)/(tabs)/request-new',
+  },
+  { key: 'profile', label: 'Profile', icon: 'person', href: '/(resident)/(tabs)/profile' },
+];
+
 export default function ResidentTabsLayout() {
   const { width } = useWindowDimensions();
   const { colors } = useTheme();
+  const segments = useSegments();
+  const tabsContentRef = useRef<ComponentRef<typeof View> | null>(null);
   const isDesktop = width >= DESKTOP_BREAKPOINT;
 
-  return (
+  const lastSegment = segments[segments.length - 1];
+  const activeTabKey: 'index' | 'request-new' | 'profile' =
+    lastSegment === 'request-new' || lastSegment === 'profile' ? lastSegment : 'index';
+
+  const mobileItems: FloatingPillNavItem[] = MOBILE_TAB_ITEMS.map((item) => ({
+    key: item.key,
+    label: item.label,
+    icon: item.icon,
+    active: activeTabKey === item.key,
+    onPress: () => {
+      if (activeTabKey !== item.key) {
+        router.navigate(item.href);
+      }
+    },
+  }));
+
+  const tabsNavigator = (
     <Tabs
-      tabBar={renderResidentTabBar}
+      tabBar={isDesktop ? renderResidentTabBar : renderHiddenTabBar}
       screenOptions={{
         headerShown: false,
         tabBarPosition: isDesktop ? 'left' : 'bottom',
-        sceneStyle: { backgroundColor: colors.surfaceMuted },
+        sceneStyle: {
+          backgroundColor: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent',
+        },
       }}
     >
       <Tabs.Screen
@@ -228,5 +268,18 @@ export default function ResidentTabsLayout() {
         }}
       />
     </Tabs>
+  );
+
+  if (isDesktop) {
+    return tabsNavigator;
+  }
+
+  return (
+    <View className="flex-1" style={{ backgroundColor: 'transparent' }}>
+      <GlassBlurTarget targetRef={tabsContentRef} style={{ flex: 1 }}>
+        {tabsNavigator}
+      </GlassBlurTarget>
+      <FloatingPillNavBar items={mobileItems} maxWidth={420} blurTarget={tabsContentRef} />
+    </View>
   );
 }

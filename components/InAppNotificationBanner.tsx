@@ -95,7 +95,13 @@ export function InAppNotificationBanner() {
         exiting={FadeOutUp.duration(180)}
         style={{ width: '100%', maxWidth: 576 }}
       >
-        <GlassSurface intensity="prominent" interactive borderRadius={18} className="w-full">
+        <GlassSurface
+          intensity="prominent"
+          interactive
+          borderRadius={18}
+          blurTarget="content"
+          className="w-full"
+        >
           <ScalePressable
             onPress={canOpenRequest ? handleOpen : dismissBanner}
             pressedScale={0.985}

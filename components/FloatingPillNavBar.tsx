@@ -10,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GlassSurface } from '@/components/GlassSurface';
+import { GlassSurface, type GlassSurfaceProps } from '@/components/GlassSurface';
 import { SPRING_FLUID, SPRING_SNAPPY } from '@/components/MotionPrimitives';
 import { useTheme } from '@/contexts/ThemeContext';
 
@@ -35,6 +35,7 @@ export interface FloatingPillNavItem {
 export interface FloatingPillNavBarProps {
   items: FloatingPillNavItem[];
   maxWidth?: number;
+  blurTarget?: GlassSurfaceProps['blurTarget'];
 }
 
 interface FloatingPillTabItemProps {
@@ -118,7 +119,11 @@ function FloatingPillTabItem({
  * Floating Liquid Glass pill navigation bar anchored above the bottom safe area
  * with a fluid spring-sliding active pill indicator.
  */
-export function FloatingPillNavBar({ items, maxWidth = 430 }: FloatingPillNavBarProps) {
+export function FloatingPillNavBar({
+  items,
+  maxWidth = 430,
+  blurTarget,
+}: FloatingPillNavBarProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -187,6 +192,7 @@ export function FloatingPillNavBar({ items, maxWidth = 430 }: FloatingPillNavBar
             intensity="prominent"
             interactive
             borderRadius={9999}
+            blurTarget={blurTarget}
             style={{ width: '100%', padding: 6 }}
           >
             <View

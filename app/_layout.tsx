@@ -10,10 +10,11 @@ import {
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 
 import { BrandMark } from '@/components/BrandMark';
+import { GlassBlurProvider } from '@/components/GlassSurface';
 import { InAppNotificationBanner } from '@/components/InAppNotificationBanner';
 import { PermissionsPromptModal } from '@/components/PermissionsPromptModal';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
@@ -130,9 +131,14 @@ function RootNavigator() {
   } = useAuth();
   const { colors } = useTheme();
 
+  const sceneBackground = Platform.OS === 'web' ? colors.surfaceMuted : 'transparent';
+
   if (isLoading) {
     return (
-      <View className="flex-1 items-center justify-center gap-5 bg-surface-muted px-6">
+      <View
+        className="flex-1 items-center justify-center gap-5 px-6"
+        style={{ backgroundColor: sceneBackground }}
+      >
         <BrandMark />
         <ActivityIndicator size="large" color={colors.primary} />
         <Text className="text-sm text-ink-muted">Checking your session...</Text>
@@ -159,7 +165,7 @@ function RootNavigator() {
       screenOptions={{
         headerShown: false,
         animation: 'fade_from_bottom',
-        contentStyle: { backgroundColor: colors.surfaceMuted },
+        contentStyle: { backgroundColor: sceneBackground },
       }}
     >
       <Stack.Screen name="reset-password" />
@@ -221,7 +227,7 @@ function RootThemedShell() {
       colors: {
         ...base.colors,
         primary: colors.primary,
-        background: colors.surfaceMuted,
+        background: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent',
         card: colors.surface,
         text: colors.ink,
         border: colors.border,
@@ -236,10 +242,11 @@ function RootThemedShell() {
       <View className="flex-1 bg-surface-muted" style={themeVars}>
         <AuthProvider>
           <NotificationProvider>
-            <SplashScreenController />
-            <PermissionsPromptController />
-            <RootNavigator />
-            <InAppNotificationBanner />
+            <GlassBlurProvider overlays={<InAppNotificationBanner />}>
+              <SplashScreenController />
+              <PermissionsPromptController />
+              <RootNavigator />
+            </GlassBlurProvider>
           </NotificationProvider>
         </AuthProvider>
       </View>

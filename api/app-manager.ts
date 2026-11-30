@@ -167,7 +167,7 @@ async function purgeUserStorageFiles(
 ): Promise<{ deletedRequestsCount: number; deletedAttachmentsCount: number }> {
   const { data: residentRequests, error: requestsError } = await supabaseAdmin
     .from('requests')
-    .select('id')
+    .select('id, payment_proof_path')
     .eq('resident_id', userId);
 
   if (requestsError) {
@@ -176,6 +176,12 @@ async function purgeUserStorageFiles(
 
   const requestIds = (residentRequests ?? []).map((row) => row.id);
   const storagePaths = new Set<string>();
+
+  for (const row of residentRequests ?? []) {
+    if (row.payment_proof_path) {
+      storagePaths.add(row.payment_proof_path);
+    }
+  }
 
   if (requestIds.length > 0) {
     const { data: attachments, error: attachmentsError } = await supabaseAdmin

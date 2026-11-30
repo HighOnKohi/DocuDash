@@ -155,27 +155,45 @@ export async function requireAuthenticatedUserId(): Promise<string> {
 }
 
 /** Canonical production web & API domain for DocuDash on Vercel. */
-export const PRODUCTION_APP_URL = 'https://docu-dash-ph.vercel.app';
+export const PRODUCTION_APP_URL = 'https://www.docudash-ph.online';
+
+function isLocalDevHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase();
+  if (!host) return false;
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1') {
+    return true;
+  }
+  if (host.endsWith('.local') || host.startsWith('10.') || host.startsWith('192.168.')) {
+    return true;
+  }
+  const match172 = /^172\.(\d+)\./.exec(host);
+  if (match172?.[1]) {
+    const secondOctet = Number(match172[1]);
+    return secondOctet >= 16 && secondOctet <= 31;
+  }
+  return false;
+}
 
 /**
  * Resolves the base URL for Vercel `/api/*` endpoints.
- * - Uses `EXPO_PUBLIC_API_BASE_URL` when explicitly set.
- * - On web, defaults to `''` (same-origin `/api/*`, so both production and
- *   Vercel preview deployments work without extra CORS configuration).
- * - On native (iOS / Android), defaults to `PRODUCTION_APP_URL`.
+ * - On deployed web origins (non-localhost), always uses same-origin `''` (`/api/*`)
+ *   so custom/preview domains never suffer cross-origin redirects or CORS blocks.
+ * - On local web dev or native, uses `EXPO_PUBLIC_API_BASE_URL` when set, falling
+ *   back to `''` on web or `PRODUCTION_APP_URL` on native.
  */
 export function getApiBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
 
-  if (configured) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.location?.hostname) {
+      if (!isLocalDevHost(window.location.hostname)) {
+        return '';
+      }
+    }
     return configured;
   }
 
-  if (Platform.OS === 'web') {
-    return '';
-  }
-
-  return PRODUCTION_APP_URL;
+  return configured || PRODUCTION_APP_URL;
 }
 
 /**
@@ -193,7 +211,8 @@ export function getAppOrigin(): string {
 
 /**
  * Sends an authenticated JSON request to a Vercel `/api/*` serverless function
- * using the current user's Supabase access token.
+ * using the current user's Supabase access token, refreshing proactively when
+ * near expiry and retrying once on `401 invalid_token`.
  */
 export async function callApi<TResponse>(
   path: `/api/${string}`,
@@ -209,7 +228,7 @@ export async function callApi<TResponse>(
     throw toServiceError(sessionError, 'Unable to read authentication session.');
   }
 
-  const accessToken = session?.access_token;
+  let accessToken = session?.access_token;
   if (!accessToken) {
     throw new ServiceError('You must be signed in to call this endpoint.', {
       code: 'unauthenticated',
@@ -217,32 +236,64 @@ export async function callApi<TResponse>(
     });
   }
 
-  const url = `${getApiBaseUrl()}${path}`;
-  const method = options.method ?? 'POST';
-
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
-  } catch (networkError) {
-    throw new ServiceError('Unable to reach the DocuDash server. Check your connection.', {
-      code: 'network_error',
-      cause: networkError,
-    });
+  const nowEpochSeconds = Math.floor(Date.now() / 1000);
+  if (session?.expires_at && session.expires_at - nowEpochSeconds <= 60) {
+    const { data: refreshed } = await supabase.auth.refreshSession().catch(() => ({
+      data: { session: null },
+    }));
+    if (refreshed?.session?.access_token) {
+      accessToken = refreshed.session.access_token;
+    }
   }
 
-  let parsed: unknown = null;
-  try {
-    parsed = await response.json();
-  } catch {
-    // Non-JSON response body (e.g. gateway error) handled below.
+  const url = `${getApiBaseUrl()}${path}`;
+  const method = options.method ?? 'POST';
+  const serializedBody = options.body !== undefined ? JSON.stringify(options.body) : undefined;
+
+  async function executeRequest(
+    token: string
+  ): Promise<{ response: Response; parsed: unknown }> {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+          ...(serializedBody !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: serializedBody,
+      });
+    } catch (networkError) {
+      throw new ServiceError('Unable to reach the DocuDash server. Check your connection.', {
+        code: 'network_error',
+        cause: networkError,
+      });
+    }
+
+    let parsed: unknown = null;
+    try {
+      parsed = await response.json();
+    } catch {
+      // Non-JSON response body (e.g. gateway error) handled below.
+    }
+
+    return { response, parsed };
+  }
+
+  let { response, parsed } = await executeRequest(accessToken);
+
+  if (response.status === 401) {
+    const initialError = parsed as Partial<ApiErrorResponse> | null;
+    if (initialError?.code === 'invalid_token') {
+      const { data: refreshed } = await supabase.auth.refreshSession().catch(() => ({
+        data: { session: null },
+      }));
+      const freshToken = refreshed?.session?.access_token;
+      if (freshToken && freshToken !== accessToken) {
+        ({ response, parsed } = await executeRequest(freshToken));
+      }
+    }
   }
 
   if (!response.ok) {

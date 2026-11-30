@@ -42,7 +42,7 @@
       [
         "expo-router",
         {
-          "origin": "https://docu-dash-ph.vercel.app"
+          "origin": "https://www.docudash-ph.online"
         }
       ],
       [
@@ -93,7 +93,7 @@
     },
     "extra": {
       "router": {
-        "origin": "https://docu-dash-ph.vercel.app",
+        "origin": "https://www.docudash-ph.online",
         "asyncRoutes": {
           "web": true
         }

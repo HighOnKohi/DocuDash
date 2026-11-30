@@ -1,14 +1,14 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Redirect, router, Slot, usePathname } from 'expo-router';
-import { useState, type ComponentProps } from 'react';
-import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { useRef, useState, type ComponentProps, type ComponentRef } from 'react';
+import { Image, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
 import { BrandMark } from '@/components/BrandMark';
 import { Button } from '@/components/Button';
 import { FloatingPillNavBar } from '@/components/FloatingPillNavBar';
-import { GlassSurface } from '@/components/GlassSurface';
+import { GlassBlurTarget, GlassSurface } from '@/components/GlassSurface';
 import { ScalePressable } from '@/components/MotionPrimitives';
 import { SettingsButton } from '@/components/SettingsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
@@ -67,6 +67,7 @@ export default function ManagerLayout() {
   const pathname = usePathname();
   const { isAuthenticated, isAppManager, isStaff, signOut } = useAuth();
   const { colors } = useTheme();
+  const portalContentRef = useRef<ComponentRef<typeof View> | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
   if (!isAuthenticated || !isAppManager) {
@@ -193,7 +194,10 @@ export default function ManagerLayout() {
   }
 
   return (
-    <View className="flex-1 bg-surface-muted">
+    <View
+      className="flex-1"
+      style={{ backgroundColor: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent' }}
+    >
       <GlassSurface
         intensity="regular"
         borderRadius={0}
@@ -245,10 +249,13 @@ export default function ManagerLayout() {
         </View>
       </GlassSurface>
 
-      <View className="flex-1">{content}</View>
+      <GlassBlurTarget targetRef={portalContentRef} style={{ flex: 1 }}>
+        <View className="flex-1">{content}</View>
+      </GlassBlurTarget>
 
       <FloatingPillNavBar
         maxWidth={460}
+        blurTarget={portalContentRef}
         items={NAV_ITEMS.map((item) => ({
           key: item.href,
           label: item.shortLabel,

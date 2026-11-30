@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { Platform } from 'react-native';
 
 import { useTheme } from '@/contexts/ThemeContext';
 
@@ -19,7 +20,9 @@ export default function ResidentStackLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: colors.surfaceMuted },
+        contentStyle: {
+          backgroundColor: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent',
+        },
       }}
     >
       <Stack.Screen name="(tabs)" />
