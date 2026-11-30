@@ -59,7 +59,7 @@ Legend: `[ ] Pending` · `[~] In Progress` · `[x] Completed`
 - [x] Install NativeWind 4.2.7 + Tailwind CSS 3.4 (Babel `jsxImportSource`, `nativewind/babel`, `withNativeWind` Metro wrapper, `nativewind-env.d.ts`) — 2026-11-24
 - [x] Define design tokens in `tailwind.config.js` (`primary`, `surface`, `border`, `ink`) mirrored in `constants/theme.ts` — 2026-11-24
 - [x] Install foundation runtime deps: `@expo/vector-icons`, `@supabase/supabase-js`, `@react-native-async-storage/async-storage`, `react-native-url-polyfill` — 2026-11-24 — via `npx expo install` for SDK-compatible versions.
-- [x] Configure `app.json`: light UI, `web.bundler=metro`, `web.output=single` (SPA), bundle IDs `ph.gov.barangay.docudash` — 2026-11-24
+- [x] Configure `app.json`: adaptive UI, `web.bundler=metro`, `web.output=single` (SPA), bundle IDs `online.docudashph.app` — 2026-11-30
 - [x] Harden `tsconfig.json` (strict, `noUncheckedIndexedAccess`, `noImplicitOverride`) — 2026-11-24
 - [x] Block `api/` and `supabase/` from the Metro bundle (root-anchored `resolver.blockList`) so server code cannot leak into the client — 2026-11-24
 - [x] Create `vercel.json` (static export to `dist/`, SPA rewrite excluding `/api/*`, security headers, function limits) — 2026-11-24

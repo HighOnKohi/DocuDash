@@ -11,10 +11,10 @@
     "ios": {
       "icon": "./assets/expo.icon",
       "supportsTablet": true,
-      "bundleIdentifier": "ph.gov.barangay.docudash"
+      "bundleIdentifier": "online.docudashph.app"
     },
     "android": {
-      "package": "ph.gov.barangay.docudash",
+      "package": "online.docudashph.app",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#01227F",

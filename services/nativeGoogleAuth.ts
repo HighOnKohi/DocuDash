@@ -120,7 +120,7 @@ export async function tryNativeGoogleSignIn(): Promise<NativeGoogleSignInResult 
       const rawMsg = error.message ?? '';
       if (rawCode === '10' || /developer_error/i.test(rawMsg)) {
         throw new ServiceError(
-          'Native Google Sign-In configuration mismatch (code 10). Confirm your Android OAuth Client ID, package name (ph.gov.barangay.docudash), and keystore SHA-1 in Google Cloud Console.',
+          'Native Google Sign-In configuration mismatch (code 10). Confirm your Android OAuth Client ID, package name (online.docudashph.app), and keystore SHA-1 in Google Cloud Console.',
           { code: 'google_developer_error', cause: error }
         );
       }

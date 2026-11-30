@@ -195,14 +195,17 @@ export default function WelcomeScreen() {
       <Text className="pt-2 text-center text-[11px] leading-4 text-ink-subtle">
         Protected under RA 10173 · Uploaded IDs are purged after 30 days.
       </Text>
-      <View className="flex-row items-center justify-center gap-2 pb-1">
+      <View className="flex-row flex-wrap items-center justify-center gap-x-2 gap-y-1 pb-2">
         <Pressable
           onPress={() => setPrivacyVisible(true)}
           accessibilityRole="button"
           accessibilityLabel="View Privacy Policy"
           hitSlop={6}
+          className="px-0.5"
         >
-          <Text className="text-xs font-semibold text-primary underline">Privacy Policy</Text>
+          <Text className="text-center text-xs font-semibold text-primary underline">
+            Privacy Policy
+          </Text>
         </Pressable>
         <Text className="text-xs text-ink-subtle">·</Text>
         <Pressable
@@ -210,8 +213,9 @@ export default function WelcomeScreen() {
           accessibilityRole="button"
           accessibilityLabel="View Terms and Conditions"
           hitSlop={6}
+          className="px-0.5"
         >
-          <Text className="text-xs font-semibold text-primary underline">
+          <Text className="text-center text-xs font-semibold text-primary underline">
             Terms &amp; Conditions
           </Text>
         </Pressable>
