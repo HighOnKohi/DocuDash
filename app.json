@@ -79,7 +79,13 @@
           "enableRemoteNotifications": true
         }
       ],
-      "./plugins/withAndroidReleaseSigning"
+      "./plugins/withAndroidReleaseSigning",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.placeholder"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

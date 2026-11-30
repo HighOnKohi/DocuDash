@@ -2,8 +2,13 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { changeAuthenticatedPassword } from '@/services/authService';
+import {
+  changeAuthenticatedPassword,
+  hasAccountPassword,
+  setInitialAccountPassword,
+} from '@/services/authService';
 import { toServiceError } from '@/services/supabase';
 
 import { Button } from './Button';
@@ -13,19 +18,22 @@ export interface ChangePasswordModalProps {
   visible: boolean;
   onClose: () => void;
   isTemporaryPassword?: boolean;
+  hasExistingPassword?: boolean;
   onSuccess?: () => void;
 }
 
 /**
- * Themed modal allowing signed-in Barangay Admins and residents to change
- * their password (verifying their current or temporary password first).
+ * Themed modal allowing signed-in Barangay Admins and residents to set an
+ * initial password (for OAuth accounts) or change their existing password.
  */
 export function ChangePasswordModal({
   visible,
   onClose,
   isTemporaryPassword = false,
+  hasExistingPassword,
   onSuccess,
 }: ChangePasswordModalProps) {
+  const { user } = useAuth();
   const { colors, themeVars } = useTheme();
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -35,14 +43,19 @@ export function ChangePasswordModal({
   const [hideNew, setHideNew] = useState(true);
   const [hideConfirm, setHideConfirm] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [submittedInitialSet, setSubmittedInitialSet] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(
     null
   );
+
+  const needsInitialPassword =
+    submittedInitialSet || !(hasExistingPassword ?? hasAccountPassword(user));
 
   function resetFields() {
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
+    setSubmittedInitialSet(false);
     setFeedback(null);
   }
 
@@ -54,7 +67,7 @@ export function ChangePasswordModal({
 
   async function handleSubmit() {
     setFeedback(null);
-    if (!currentPassword) {
+    if (!needsInitialPassword && !currentPassword) {
       setFeedback({
         tone: 'error',
         message: 'Enter your current or temporary password.',
@@ -78,19 +91,35 @@ export function ChangePasswordModal({
 
     setSaving(true);
     try {
-      await changeAuthenticatedPassword({ currentPassword, newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      onSuccess?.();
-      setFeedback({
-        tone: 'success',
-        message: 'Your password has been updated.',
-      });
+      if (needsInitialPassword) {
+        await setInitialAccountPassword(newPassword);
+        setSubmittedInitialSet(true);
+        setNewPassword('');
+        setConfirmPassword('');
+        onSuccess?.();
+        setFeedback({
+          tone: 'success',
+          message:
+            'Your account password is set. You can now sign in with email & password as well as Google.',
+        });
+      } else {
+        await changeAuthenticatedPassword({ currentPassword, newPassword });
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        onSuccess?.();
+        setFeedback({
+          tone: 'success',
+          message: 'Your password has been updated.',
+        });
+      }
     } catch (error) {
       setFeedback({
         tone: 'error',
-        message: toServiceError(error, 'Unable to change password.').message,
+        message: toServiceError(
+          error,
+          needsInitialPassword ? 'Unable to set password.' : 'Unable to change password.'
+        ).message,
       });
     } finally {
       setSaving(false);
@@ -110,11 +139,15 @@ export function ChangePasswordModal({
                 <MaterialIcons name="lock-reset" size={20} color={colors.primary} />
               </View>
               <View>
-                <Text className="text-base font-bold text-ink">Change Password</Text>
+                <Text className="text-base font-bold text-ink">
+                  {needsInitialPassword ? 'Set Account Password' : 'Change Password'}
+                </Text>
                 <Text className="text-xs text-ink-subtle">
-                  {isTemporaryPassword
-                    ? 'Replace your emailed temporary password'
-                    : 'Update your account login password'}
+                  {needsInitialPassword
+                    ? 'Add a password to also sign in with email & password'
+                    : isTemporaryPassword
+                      ? 'Replace your emailed temporary password'
+                      : 'Update your account login password'}
                 </Text>
               </View>
             </View>
@@ -132,7 +165,14 @@ export function ChangePasswordModal({
 
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
             <View className="gap-4 p-5">
-              {isTemporaryPassword && feedback?.tone !== 'success' ? (
+              {needsInitialPassword && feedback?.tone !== 'success' ? (
+                <Banner
+                  tone="info"
+                  message="Your account was created with Google and does not have a password yet. Set one below to enable email & password sign-in too."
+                />
+              ) : null}
+
+              {!needsInitialPassword && isTemporaryPassword && feedback?.tone !== 'success' ? (
                 <Banner
                   tone="warning"
                   message="Enter the temporary password sent to your email, then set a new private password."
@@ -141,30 +181,32 @@ export function ChangePasswordModal({
 
               {feedback ? <Banner tone={feedback.tone} message={feedback.message} /> : null}
 
-              <View className="flex-row items-center rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5">
-                <View className="flex-1">
-                  <Text className="text-xs font-semibold text-primary">
-                    {isTemporaryPassword ? 'Temporary Password' : 'Current Password'}
-                  </Text>
-                  <TextInput
-                    value={currentPassword}
-                    onChangeText={setCurrentPassword}
-                    placeholder="Enter current password"
-                    placeholderTextColor={colors.inkSubtle}
-                    secureTextEntry={hideCurrent}
-                    autoCapitalize="none"
-                    editable={!saving}
-                    className="mt-1 min-h-[26px] p-0 text-sm font-medium text-ink"
-                  />
+              {!needsInitialPassword ? (
+                <View className="flex-row items-center rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5">
+                  <View className="flex-1">
+                    <Text className="text-xs font-semibold text-primary">
+                      {isTemporaryPassword ? 'Temporary Password' : 'Current Password'}
+                    </Text>
+                    <TextInput
+                      value={currentPassword}
+                      onChangeText={setCurrentPassword}
+                      placeholder="Enter current password"
+                      placeholderTextColor={colors.inkSubtle}
+                      secureTextEntry={hideCurrent}
+                      autoCapitalize="none"
+                      editable={!saving}
+                      className="mt-1 min-h-[26px] p-0 text-sm font-medium text-ink"
+                    />
+                  </View>
+                  <Pressable onPress={() => setHideCurrent((p) => !p)} hitSlop={8} className="p-1">
+                    <MaterialIcons
+                      name={hideCurrent ? 'visibility-off' : 'visibility'}
+                      size={20}
+                      color={colors.inkMuted}
+                    />
+                  </Pressable>
                 </View>
-                <Pressable onPress={() => setHideCurrent((p) => !p)} hitSlop={8} className="p-1">
-                  <MaterialIcons
-                    name={hideCurrent ? 'visibility-off' : 'visibility'}
-                    size={20}
-                    color={colors.inkMuted}
-                  />
-                </Pressable>
-              </View>
+              ) : null}
 
               <View className="flex-row items-center rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5">
                 <View className="flex-1">
@@ -224,7 +266,7 @@ export function ChangePasswordModal({
                 />
                 {feedback?.tone !== 'success' ? (
                   <Button
-                    label="Update Password"
+                    label={needsInitialPassword ? 'Set Password' : 'Update Password'}
                     variant="primary"
                     size="sm"
                     loading={saving}

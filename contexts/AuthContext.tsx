@@ -22,6 +22,7 @@ import {
   logout,
   onAuthStateChange,
   register,
+  signInWithGoogleIdToken as signInWithGoogleIdTokenService,
   signInWithOAuthProvider,
   updateProfile as updateProfileService,
   type CompleteOAuthProfileInput,
@@ -50,6 +51,7 @@ export interface AuthContextValue {
   signIn: (input: LoginInput) => Promise<LoginResult>;
   signUp: (input: RegisterInput) => Promise<RegisterResult>;
   signInWithOAuth: (provider: OAuthProvider) => Promise<OAuthSignInResult>;
+  signInWithGoogleIdToken: (idToken: string, nonce?: string) => Promise<OAuthSignInResult>;
   syncOAuthSession: (
     nextSession: Session
   ) => Promise<{ profile: Profile | null; isAppManager: boolean }>;
@@ -179,6 +181,20 @@ export function AuthProvider({ children }: PropsWithChildren) {
     []
   );
 
+  const signInWithGoogleIdToken = useCallback(
+    async (idToken: string, nonce?: string): Promise<OAuthSignInResult> => {
+      const result = await signInWithGoogleIdTokenService(idToken, nonce);
+      if (result.status === 'authenticated') {
+        syncCounterRef.current += 1;
+        setSession(result.session);
+        setProfile(result.profile);
+        setIsLoading(false);
+      }
+      return result;
+    },
+    []
+  );
+
   const syncOAuthSession = useCallback(
     async (
       nextSession: Session
@@ -280,6 +296,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         signIn,
         signUp,
         signInWithOAuth,
+        signInWithGoogleIdToken,
         syncOAuthSession,
         completeOAuthOnboarding,
         signOut,

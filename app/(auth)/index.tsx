@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -17,6 +18,10 @@ import logoSource from '@/assets/images/logo.png';
 import { BotProtectionField } from '@/components/BotProtectionField';
 import { DesktopAuthShell } from '@/components/DesktopAuthShell';
 import { GlassSurface } from '@/components/GlassSurface';
+import {
+  GoogleWebSignInButton,
+  isWebGoogleGisConfigured,
+} from '@/components/GoogleWebSignInButton';
 import { PrivacyPolicyModal } from '@/components/PrivacyPolicyModal';
 import { SettingsButton } from '@/components/SettingsModal';
 import { SocialAuthButtons } from '@/components/SocialAuthButtons';
@@ -45,7 +50,7 @@ export default function WelcomeScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isDesktop = width >= DESKTOP_BREAKPOINT;
-  const { configError, signInWithOAuth } = useAuth();
+  const { configError, signInWithOAuth, signInWithGoogleIdToken } = useAuth();
   const { colors, themeVars } = useTheme();
   const [privacyVisible, setPrivacyVisible] = useState(false);
   const [termsVisible, setTermsVisible] = useState(false);
@@ -55,6 +60,10 @@ export default function WelcomeScreen() {
   const [botResetKey, setBotResetKey] = useState(0);
   const [oauthLoadingProvider, setOauthLoadingProvider] = useState<OAuthProvider | null>(null);
   const [oauthError, setOauthError] = useState<string | null>(null);
+  const [webGisFallback, setWebGisFallback] = useState(false);
+
+  const useWebGis =
+    Platform.OS === 'web' && isWebGoogleGisConfigured() && !webGisFallback;
 
   const handleResetBotCheck = useCallback(() => {
     setBotVerification(null);
@@ -63,6 +72,7 @@ export default function WelcomeScreen() {
   function handleOpenGoogleModal() {
     setOauthError(null);
     setBotVerification(null);
+    setWebGisFallback(false);
     setBotResetKey((k) => k + 1);
     setGoogleModalVisible(true);
   }
@@ -72,6 +82,24 @@ export default function WelcomeScreen() {
     setGoogleModalVisible(false);
     setOauthError(null);
     setBotVerification(null);
+    setWebGisFallback(false);
+  }
+
+  async function handleGoogleIdToken(idToken: string, nonce?: string) {
+    setOauthError(null);
+    setOauthLoadingProvider('google');
+    try {
+      const result = await signInWithGoogleIdToken(idToken, nonce);
+      if (result.status === 'authenticated') {
+        setGoogleModalVisible(false);
+      }
+    } catch (error) {
+      setBotVerification(null);
+      setBotResetKey((k) => k + 1);
+      setOauthError(toServiceError(error, 'Unable to continue with Google.').message);
+    } finally {
+      setOauthLoadingProvider(null);
+    }
   }
 
   async function handleStartGoogleOAuth(verified: BotVerifyResponse) {
@@ -307,15 +335,35 @@ export default function WelcomeScreen() {
                 disabled={Boolean(configError) || oauthLoadingProvider !== null}
                 verifiedToken={botVerification?.verifiedToken ?? null}
                 expiresAt={botVerification?.expiresAt ?? null}
-                onVerified={(verified) => void handleStartGoogleOAuth(verified)}
+                onVerified={(verified) => {
+                  if (useWebGis) {
+                    setOauthError(null);
+                    setBotVerification(verified);
+                    return;
+                  }
+                  void handleStartGoogleOAuth(verified);
+                }}
                 onReset={handleResetBotCheck}
               />
+
+              {useWebGis && botVerification && oauthLoadingProvider !== 'google' ? (
+                <GoogleWebSignInButton
+                  mode="signin"
+                  autoPrompt
+                  onCredential={(idToken, nonce) => void handleGoogleIdToken(idToken, nonce)}
+                  onError={(message) => setOauthError(message)}
+                  onUnavailable={() => {
+                    setWebGisFallback(true);
+                    void handleStartGoogleOAuth(botVerification);
+                  }}
+                />
+              ) : null}
 
               {oauthLoadingProvider === 'google' ? (
                 <View className="flex-row items-center justify-center gap-2 rounded-xl bg-surface-input px-4 py-3">
                   <ActivityIndicator size="small" color={colors.primary} />
                   <Text className="text-sm font-semibold text-ink">
-                    Redirecting to Google...
+                    Opening Google Sign-In...
                   </Text>
                 </View>
               ) : null}

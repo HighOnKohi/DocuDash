@@ -16,6 +16,7 @@ import type { ThemePreference } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNotifications } from '@/contexts/NotificationContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { hasAccountPassword } from '@/services/authService';
 import { getPermissionEnableSteps } from '@/services/permissionService';
 
 import { Button } from './Button';
@@ -64,6 +65,8 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
   const [privacyVisible, setPrivacyVisible] = useState(false);
   const [permissionsVisible, setPermissionsVisible] = useState(false);
   const [changePasswordVisible, setChangePasswordVisible] = useState(false);
+
+  const accountHasPassword = hasAccountPassword(user);
 
   const notificationsActive = isSupported
     ? enabled && permissionStatus === 'granted'
@@ -375,15 +378,21 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                     <Pressable
                       onPress={() => setChangePasswordVisible(true)}
                       accessibilityRole="button"
-                      accessibilityLabel="Change account password"
+                      accessibilityLabel={
+                        accountHasPassword ? 'Change account password' : 'Set account password'
+                      }
                       className="flex-row items-center justify-between rounded-xl border border-border bg-surface-muted px-4 py-3"
                     >
                       <View className="flex-row items-center gap-3">
                         <MaterialIcons name="lock-reset" size={18} color={colors.primary} />
-                        <View>
-                          <Text className="text-sm font-semibold text-ink">Change Password</Text>
+                        <View className="flex-1">
+                          <Text className="text-sm font-semibold text-ink">
+                            {accountHasPassword ? 'Change Password' : 'Set Account Password'}
+                          </Text>
                           <Text className="text-[11px] text-ink-subtle">
-                            Update your password or replace a temporary password
+                            {accountHasPassword
+                              ? 'Update your password or replace a temporary password'
+                              : 'Create a password to also sign in with email & password'}
                           </Text>
                         </View>
                       </View>

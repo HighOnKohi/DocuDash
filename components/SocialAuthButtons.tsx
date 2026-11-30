@@ -1,8 +1,11 @@
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import type { OAuthProvider } from '@/types/database';
+
+import { GoogleWebSignInButton, isWebGoogleGisConfigured } from './GoogleWebSignInButton';
 
 function GoogleMark() {
   return (
@@ -32,45 +35,71 @@ interface SocialAuthButtonsProps {
   disabled?: boolean;
   loadingProvider: OAuthProvider | null;
   onPressProvider: (provider: OAuthProvider) => void;
+  enableWebGis?: boolean;
+  onGoogleIdToken?: (idToken: string, nonce?: string) => void;
+  onGoogleError?: (message: string) => void;
   helperText?: string;
 }
 
 /**
  * Google OAuth trigger button shared by Sign In and Create Account screens.
+ * Uses Google Identity Services (`signInWithIdToken`) on Web when configured
+ * so Google prompts display DocuDash's own domain instead of `*.supabase.co`.
  */
 export function SocialAuthButtons({
   mode,
   disabled = false,
   loadingProvider,
   onPressProvider,
+  enableWebGis = false,
+  onGoogleIdToken,
+  onGoogleError,
   helperText,
 }: SocialAuthButtonsProps) {
   const { colors } = useTheme();
+  const [gisUnavailable, setGisUnavailable] = useState(false);
   const isBusy = loadingProvider !== null;
   const verb = mode === 'signup' ? 'Sign up' : 'Continue';
+  const showWebGis =
+    Platform.OS === 'web' &&
+    enableWebGis &&
+    Boolean(onGoogleIdToken) &&
+    isWebGoogleGisConfigured() &&
+    !gisUnavailable &&
+    !disabled &&
+    !isBusy;
 
   return (
     <View className="gap-2.5">
-      <Pressable
-        onPress={() => onPressProvider('google')}
-        disabled={disabled || isBusy}
-        accessibilityRole="button"
-        accessibilityLabel={`${verb} with Google`}
-        accessibilityState={{ disabled: disabled || isBusy, busy: loadingProvider === 'google' }}
-        className={`min-h-[50px] w-full flex-row items-center justify-center gap-3 rounded-full border border-border-strong bg-surface px-5 ${
-          disabled || isBusy ? 'opacity-55' : ''
-        }`}
-        style={({ pressed }) =>
-          pressed && !disabled && !isBusy ? { opacity: 0.85 } : undefined
-        }
-      >
-        {loadingProvider === 'google' ? (
-          <ActivityIndicator size="small" color={colors.primary} />
-        ) : (
-          <GoogleMark />
-        )}
-        <Text className="text-sm font-bold text-ink">{verb} with Google</Text>
-      </Pressable>
+      {showWebGis && onGoogleIdToken ? (
+        <GoogleWebSignInButton
+          mode={mode}
+          onCredential={onGoogleIdToken}
+          onError={onGoogleError}
+          onUnavailable={() => setGisUnavailable(true)}
+        />
+      ) : (
+        <Pressable
+          onPress={() => onPressProvider('google')}
+          disabled={disabled || isBusy}
+          accessibilityRole="button"
+          accessibilityLabel={`${verb} with Google`}
+          accessibilityState={{ disabled: disabled || isBusy, busy: loadingProvider === 'google' }}
+          className={`min-h-[50px] w-full flex-row items-center justify-center gap-3 rounded-full border border-border-strong bg-surface px-5 ${
+            disabled || isBusy ? 'opacity-55' : ''
+          }`}
+          style={({ pressed }) =>
+            pressed && !disabled && !isBusy ? { opacity: 0.85 } : undefined
+          }
+        >
+          {loadingProvider === 'google' ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <GoogleMark />
+          )}
+          <Text className="text-sm font-bold text-ink">{verb} with Google</Text>
+        </Pressable>
+      )}
 
       {helperText ? (
         <Text className="px-1 text-center text-xs leading-4 text-ink-muted">{helperText}</Text>

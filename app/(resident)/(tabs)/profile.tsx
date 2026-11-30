@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { ChangePasswordModal } from '@/components/ChangePasswordModal';
 import { DeleteAccountModal } from '@/components/DeleteAccountModal';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { PermissionsPromptModal } from '@/components/PermissionsPromptModal';
@@ -30,6 +31,7 @@ import { DESKTOP_BREAKPOINT, type ThemePreference } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNotifications } from '@/contexts/NotificationContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { hasAccountPassword } from '@/services/authService';
 import {
   assignMyBarangay,
   getBarangayById,
@@ -72,7 +74,9 @@ export default function ResidentProfileScreen() {
   const [termsVisible, setTermsVisible] = useState(false);
   const [privacyVisible, setPrivacyVisible] = useState(false);
   const [permissionsModalVisible, setPermissionsModalVisible] = useState(false);
+  const [passwordModalVisible, setPasswordModalVisible] = useState(false);
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const accountHasPassword = hasAccountPassword(user);
   const [notificationNotice, setNotificationNotice] = useState<{
     tone: 'success' | 'warning' | 'error';
     message: string;
@@ -637,14 +641,23 @@ export default function ResidentProfileScreen() {
 
           {/* Sign out */}
           <Card title="Session">
-            <Button
-              label="Sign Out"
-              variant="outline"
-              icon="logout"
-              loading={signingOut}
-              onPress={() => void handleSignOut()}
-              fullWidth
-            />
+            <View className="gap-2.5">
+              <Button
+                label={accountHasPassword ? 'Change Password' : 'Set Account Password'}
+                variant="outline"
+                icon="lock-reset"
+                onPress={() => setPasswordModalVisible(true)}
+                fullWidth
+              />
+              <Button
+                label="Sign Out"
+                variant="outline"
+                icon="logout"
+                loading={signingOut}
+                onPress={() => void handleSignOut()}
+                fullWidth
+              />
+            </View>
           </Card>
 
           {/* Delete Account (RA 10173 Right to Erasure) */}
@@ -709,6 +722,11 @@ export default function ResidentProfileScreen() {
       <PermissionsPromptModal
         visible={permissionsModalVisible}
         onClose={() => setPermissionsModalVisible(false)}
+      />
+      <ChangePasswordModal
+        visible={passwordModalVisible}
+        onClose={() => setPasswordModalVisible(false)}
+        isTemporaryPassword={Boolean(user?.user_metadata?.must_change_password)}
       />
       <PrivacyPolicyModal visible={privacyVisible} onClose={() => setPrivacyVisible(false)} />
       <TermsModal visible={termsVisible} onClose={() => setTermsVisible(false)} />

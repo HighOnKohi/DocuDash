@@ -14,19 +14,24 @@ This guide covers deploying DocuDash to **Supabase** (database, Auth, private St
    4. `supabase/migrations/004_storage.sql`
    5. `supabase/migrations/005_barangays_and_payments.sql`
    6. `supabase/migrations/006_push_tokens.sql`
-   7. `supabase/migrations/008_oauth_profile_onboarding.sql`
+   7. `supabase/migrations/007_app_manager_bootstrap.sql` *(optional: allows bootstrapping the configured App Manager account directly via Supabase Dashboard → Authentication → Users)*
+   8. `supabase/migrations/008_oauth_profile_onboarding.sql`
 3. Verify the setup:
-   - **Table Editor:** `document_types` contains the 4 seeded barangay documents; RLS is enabled on all 6 tables.
-   - **Storage:** `requirements` bucket exists and is marked **Private** (`public = false`).
+   - **Table Editor:** `document_types` contains the 4 seeded barangay documents; RLS is enabled across all 9 `public` tables (`profiles`, `document_types`, `pickup_slots`, `requests`, `request_attachments`, `audit_logs`, `barangays`, `barangay_admin_requests`, `user_push_tokens`).
+   - **Storage:** `requirements` bucket exists and is marked **Private** (`public = false`), and `barangay-assets` exists and is marked **Public** (`public = true`) for staff-uploaded Barangay Treasury GCash QR images.
    - **Database → Replication / Publications:** `supabase_realtime` includes `public.requests` and `public.pickup_slots`.
 4. **Authentication Settings & Google OAuth:**
-   - Under **Authentication → URL Configuration**, set **Site URL** to `https://docu-dash-ph.vercel.app` and add these **Redirect URLs**:
+   - Under **Authentication → URL Configuration**, set **Site URL** to `https://www.docudash-ph.online` (or `https://docu-dash-ph.vercel.app`) and add these **Redirect URLs**:
+     - `https://www.docudash-ph.online/auth-callback`
+     - `https://www.docudash-ph.online/**`
      - `https://docu-dash-ph.vercel.app/auth-callback`
      - `https://docu-dash-ph.vercel.app/**`
      - `docudash://auth-callback`
      - `http://localhost:8081/auth-callback` (for local Expo Web development)
    - Under **Authentication → Sign In / Providers**:
-     - **Google:** Enable Google provider with your Google Cloud OAuth 2.0 Client ID & Client Secret, and add Supabase's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) to Google Cloud Authorized Redirect URIs.
+     - **Google (Web GIS + Fallback OAuth):** Enable Google provider with your Google Cloud **Web application** OAuth 2.0 Client ID & Client Secret. Add `https://www.docudash-ph.online`, `https://docu-dash-ph.vercel.app`, and `http://localhost:8081` under **Authorized JavaScript origins** in Google Cloud Console (so Web Google Identity Services `signInWithIdToken` authenticates directly against your domain without exposing `*.supabase.co`), and keep Supabase's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`) under Authorized Redirect URIs as fallback.
+     - **Native In-App Google Account Picker (Android / iOS):** Set `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (the Web Client ID) in `.env` and Vercel, create an **Android** OAuth 2.0 Client ID in Google Cloud Console with package name `ph.gov.barangay.docudash` and your release keystore SHA-1 fingerprint, and add that Android Client ID under **Authorized Client IDs** in Supabase Google Auth settings (enable **Skip nonce checks** if targeting iOS).
+   - **Domain-Branded Auth Emails:** Paste the `token_hash` HTML templates from [Email Templates](EMAIL_TEMPLATES.md) into **Authentication → Email Templates** (**Confirm signup**, **Change email address**, and **Reset password**) so confirmation and recovery links point to `https://www.docudash-ph.online/...` instead of `*.supabase.co`.
    - First-time Google sign-ups are automatically directed to `/complete-profile` to submit their full name, Philippine contact number, PSGC barangay address, and explicit RA 10173 Data Privacy consent before entering the resident portal.
    - *(Optional)* Under **Authentication → SMTP Settings**, configure Resend Custom SMTP (`smtp.resend.com`, port `465` SSL or `587` STARTTLS, username `resend`, password = your sending-only `RESEND_API_KEY`) once you have a verified domain. Without a custom domain, keep Supabase's default mailer or disable email confirmation during development.
 5. **Promote the First Admin Account:**
@@ -63,31 +68,35 @@ The Expo app and `api/` live at the **repository root** (`./`).
    - `installCommand`: `npm ci`
    - `buildCommand`: `npx expo export -p web`
    - `outputDirectory`: `dist`
-   - `functions`: `api/*.ts` with `maxDuration: 10` (matches `api/verify-pickup.ts` and `api/notify-resident.ts`, ignoring `api/_lib/`)
-   - `rewrites`: SPA fallback `/((?!api/).*)` → `/` (keeps `/api/*` routing intact)
-   - Security headers (HSTS, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(self), microphone=(), geolocation=()`, `Cache-Control: no-store` on `/api/*`)
+   - `functions`: `api/*.ts` with `maxDuration: 10` (covers all 7 serverless endpoints: `app-manager.ts`, `bot-challenge.ts`, `delete-account.ts`, `notify-resident.ts`, `purge-attachments.ts`, `request-barangay-admin.ts`, and `verify-pickup.ts`, ignoring `api/_lib/`)
+   - `rewrites`: SPA fallback `/((?!api/|_expo/|icons/|manifest\.json|apple-touch-icon\.png|favicon\.ico).*)` → `/` (keeps `/api/*` and static assets intact)
+   - Security headers (`Cross-Origin-Opener-Policy: same-origin-allow-popups` for Google Identity Services, HSTS, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(self), microphone=(), geolocation=()`, `Cache-Control: no-store` on `/api/*`)
 3. Add **Environment Variables** in **Vercel Project Settings → Environment Variables**:
 
    **Client (bundled into SPA):**
    - `EXPO_PUBLIC_SUPABASE_URL` — `https://<ref>.supabase.co`
    - `EXPO_PUBLIC_SUPABASE_ANON_KEY` — Supabase anon key
    - `EXPO_PUBLIC_API_BASE_URL` — Leave blank on Vercel web (uses same-origin `/api/*`)
+   - `EXPO_PUBLIC_TURNSTILE_SITE_KEY` — Cloudflare Turnstile public site key for Bot Protection across Web and Native *(in the Cloudflare Turnstile widget settings, add `www.docudash-ph.online`, `docu-dash-ph.vercel.app`, and `localhost` under allowed hostnames to avoid Turnstile error `110200`)*
+   - `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` — Google Cloud Web application OAuth Client ID (`*.apps.googleusercontent.com`) enabling domain-branded Web Google Identity Services and Native Google Account Picker via `signInWithIdToken`
 
    **Server-only (NEVER prefix with `EXPO_PUBLIC_`):**
    - `SUPABASE_URL` — `https://<ref>.supabase.co`
    - `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key
-   - `ALLOWED_ORIGINS` — Comma-separated allowed origins, e.g. `https://docu-dash-ph.vercel.app,http://localhost:8081` (`https://docu-dash-ph.vercel.app` is also included by default in `api/_lib/http.ts`)
+   - `ALLOWED_ORIGINS` — Comma-separated allowed origins, e.g. `https://www.docudash-ph.online,https://docu-dash-ph.vercel.app,http://localhost:8081` (`https://docu-dash-ph.vercel.app` is also included by default in `api/_lib/http.ts`)
+   - `APP_MANAGER_EMAIL` *(optional)* — Verified App Manager email address (`requireAppManager` falls back to its compiled SHA-256 digest if unset)
+   - `ADMIN_REQUEST_EMAIL` *(optional)* — Recipient inbox for Barangay Admin onboarding notifications sent by `POST /api/request-barangay-admin`
    - `SMTP_HOST` *(optional)* — SMTP host for `/api/notify-resident` (defaults to `smtp.gmail.com`)
    - `SMTP_PORT` *(optional)* — SMTP port (`465` for SSL or `587` for STARTTLS; defaults to `465`)
-   - `SMTP_USER` *(optional)* — SMTP login username (e.g. your Gmail address; takes priority over Resend when set with `SMTP_PASS`)
+   - `SMTP_USER` *(optional)* — SMTP login username (takes priority over Resend when set with `SMTP_PASS`)
    - `SMTP_PASS` *(optional)* — SMTP password or 16-character Gmail App Password (no spaces)
    - `SMTP_FROM` *(optional)* — Sender display string (defaults to `DocuDash <$SMTP_USER>`)
    - `RESEND_API_KEY` *(optional)* — Sending-only Resend key (used when SMTP is not configured)
    - `NOTIFICATION_FROM_EMAIL` *(optional)* — Verified sender or `DocuDash <onboarding@resend.dev>`
    - `RESEND_TEMPLATE_ID` *(optional)* — Published template ID or `docudash-status-update`
    - `CRON_SECRET` *(optional)* — Shared secret for scheduled RA 10173 retention purge jobs
-   - `BOT_CHALLENGE_SECRET` *(optional)* — Dedicated HMAC-SHA256 signing secret for `/api/bot-challenge` proof tokens
-   - `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile secret key paired with `EXPO_PUBLIC_TURNSTILE_SITE_KEY` for Bot Protection across Web and Native
+   - `BOT_CHALLENGE_SECRET` *(optional)* — Dedicated HMAC-SHA256 signing secret for short-lived Turnstile proof tokens issued by `POST /api/bot-challenge`
+   - `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile secret key paired with `EXPO_PUBLIC_TURNSTILE_SITE_KEY` for server-side `siteverify` validation across Web and Native
 
 4. Deploy and verify:
    - Visit `https://docu-dash-ph.vercel.app` (or your custom domain `https://www.docudash-ph.online/`); confirm landing page, login, registration, and staff portal load cleanly.
@@ -119,9 +128,24 @@ npx eas-cli@latest build --platform ios --profile production
 
 ### Local Signed Release APK (Free, No EAS/Play Store Required)
 
-`plugins/withAndroidReleaseSigning.js` automatically wires permanent release signing into `android/app/build.gradle` during `expo prebuild` without committing secrets to Git:
+`scripts/sign-apk.mjs` and `plugins/withAndroidReleaseSigning.js` automate permanent release keystore provisioning, Gradle release compilation, APK alignment/signing, and signature verification without committing secrets to Git. `scripts/sign-apk.mjs` also normalizes `JAVA_HOME` (stripping trailing `\bin`) and automatically locates an Android-compatible JDK 17–21 (such as Android Studio's JBR or JDK 21/17) even if `JAVA_HOME` is unset or points to a newer JDK.
 
-1. **Generate a private release keystore once** (keep an offline backup of both the `.jks` file and passwords — losing them prevents future in-place APK upgrades):
+#### Recommended Automated Workflow
+
+```powershell
+# 1. Check or auto-generate gitignored credentials/docudash-release.jks & credentials/keystore.properties
+npm run android:signing-setup
+
+# 2. Build the signed release APK and verify its certificate (pass --prebuild after app.json or native plugin changes)
+npm run android:release
+# or: node scripts/sign-apk.mjs --prebuild
+```
+
+Keep an offline backup of the `credentials/` folder so future sideloaded updates share the same signing certificate.
+
+#### Manual Setup & Verification Reference
+
+1. **Generate a private release keystore manually** (if you prefer not to use `npm run android:signing-setup`):
    ```powershell
    mkdir credentials -Force
    keytool -genkeypair -v -storetype PKCS12 -keystore credentials\docudash-release.jks -alias docudash-release -keyalg RSA -keysize 2048 -validity 10000
@@ -130,12 +154,12 @@ npx eas-cli@latest build --platform ios --profile production
    ```properties
    DOCUDASH_UPLOAD_STORE_FILE=credentials/docudash-release.jks
    DOCUDASH_UPLOAD_KEY_ALIAS=docudash-release
-   DOCUDASH_UPLOAD_STORE_PASSWORD=FE4R1203
-   DOCUDASH_UPLOAD_KEY_PASSWORD=FE4R1203
+   DOCUDASH_UPLOAD_STORE_PASSWORD=<your-strong-password>
+   DOCUDASH_UPLOAD_KEY_PASSWORD=<your-strong-password>
    ```
-3. **Prebuild, build, and verify the signed APK locally**:
+3. **Manual prebuild, build, and verify** (requires JDK 17–21 in `JAVA_HOME` without trailing `\bin`):
    ```powershell
-   npx expo prebuild --platform android --no-install
+   npx expo prebuild --platform android --clean
    cd android
    .\gradlew.bat assembleRelease
    $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA\Android\Sdk" }

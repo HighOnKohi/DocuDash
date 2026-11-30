@@ -34,7 +34,7 @@ export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isDesktop = width >= DESKTOP_BREAKPOINT;
-  const { signIn, signInWithOAuth, configError } = useAuth();
+  const { signIn, signInWithOAuth, signInWithGoogleIdToken, configError } = useAuth();
   const { colors, themeVars } = useTheme();
 
   const [email, setEmail] = useState('');
@@ -109,6 +109,27 @@ export default function LoginScreen() {
         setOauthProvider(null);
       }
       // On web, browser redirects to /auth-callback; on native, AuthContext updates session.
+    } catch (error) {
+      setBotVerification(null);
+      setBotResetKey((k) => k + 1);
+      setErrorMessage(toServiceError(error, 'Unable to sign in with Google.').message);
+    } finally {
+      setOauthProvider(null);
+    }
+  }
+
+  async function handleGoogleIdToken(idToken: string, nonce?: string) {
+    setErrorMessage(null);
+    if (!botVerification) {
+      setErrorMessage(
+        'Please complete the "I am not a robot" security check before continuing with Google.'
+      );
+      return;
+    }
+
+    setOauthProvider('google');
+    try {
+      await signInWithGoogleIdToken(idToken, nonce);
     } catch (error) {
       setBotVerification(null);
       setBotResetKey((k) => k + 1);
@@ -269,6 +290,9 @@ export default function LoginScreen() {
         disabled={Boolean(configError) || submitting || !isHumanVerified}
         loadingProvider={oauthProvider}
         onPressProvider={(provider) => void handleOAuthLogin(provider)}
+        enableWebGis={isHumanVerified}
+        onGoogleIdToken={(idToken, nonce) => void handleGoogleIdToken(idToken, nonce)}
+        onGoogleError={setErrorMessage}
         helperText={
           !isHumanVerified
             ? 'Complete Bot Protection above to unlock Sign In and Google.'

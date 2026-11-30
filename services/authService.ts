@@ -1,4 +1,4 @@
-import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
+import type { AuthChangeEvent, EmailOtpType, Session, User } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
@@ -11,6 +11,10 @@ import type {
   UserRole,
 } from '@/types/database';
 
+import {
+  signOutNativeGoogle,
+  tryNativeGoogleSignIn,
+} from './nativeGoogleAuth';
 import {
   callApi,
   getAppOrigin,
@@ -88,8 +92,15 @@ export interface OAuthCallbackParams {
   code: string | null;
   accessToken: string | null;
   refreshToken: string | null;
+  tokenHash: string | null;
+  type: string | null;
   error: string | null;
   errorDescription: string | null;
+}
+
+export interface AuthCallbackCompletionResult {
+  session: Session | null;
+  confirmedEmail: boolean;
 }
 
 const CONTACT_NUMBER_PATTERN = /^\+?[0-9][0-9 -]{6,18}[0-9]$/;
@@ -306,7 +317,7 @@ export async function register(input: RegisterInput): Promise<RegisterResult> {
     email,
     password: input.password,
     options: {
-      emailRedirectTo: `${getAppOrigin()}/login`,
+      emailRedirectTo: `${getAppOrigin()}/auth-callback`,
       data: {
         full_name: validated.fullName,
         address: validated.address,
@@ -373,6 +384,7 @@ export async function login(input: LoginInput): Promise<LoginResult> {
 
 /** Signs out the current user and clears persisted session tokens. */
 export async function logout(): Promise<void> {
+  await signOutNativeGoogle().catch(() => {});
   const supabase = getSupabaseClient();
   const { error } = await supabase.auth.signOut();
   if (error) {
@@ -526,6 +538,58 @@ export async function establishPasswordRecoverySession(params?: {
   );
 }
 
+/**
+ * Returns `true` when the user already has an email/password credential (either
+ * signed up with email/password, provisioned with a temporary password, or set
+ * a password later via `updateUser`).
+ */
+export function hasAccountPassword(user: User | null | undefined): boolean {
+  if (!user) return false;
+  if (user.user_metadata?.has_password === true) return true;
+  if (user.user_metadata?.must_change_password === true) return true;
+
+  const appMeta = (user.app_metadata ?? {}) as {
+    provider?: unknown;
+    providers?: unknown;
+  };
+  if (appMeta.provider === 'email') return true;
+  if (Array.isArray(appMeta.providers) && appMeta.providers.includes('email')) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Attaches an initial password to a signed-in OAuth account (such as Google)
+ * so the user can also sign in with email & password in the future.
+ */
+export async function setInitialAccountPassword(newPassword: string): Promise<void> {
+  if (newPassword.length < 8) {
+    throw new ServiceError('Password must be at least 8 characters long.', {
+      code: 'weak_password',
+    });
+  }
+
+  const session = await getSession();
+  if (!session?.user) {
+    throw new ServiceError('You must be signed in to set an account password.', {
+      code: 'unauthenticated',
+      status: 401,
+    });
+  }
+
+  const supabase = getSupabaseClient();
+  const { error } = await supabase.auth.updateUser({
+    password: newPassword,
+    data: { has_password: true, must_change_password: false },
+  });
+
+  if (error) {
+    throw toServiceError(error, 'Unable to set your account password.');
+  }
+}
+
 /** Updates the currently authenticated user's password after recovery verification. */
 export async function updateAccountPassword(newPassword: string): Promise<void> {
   if (newPassword.length < 8) {
@@ -537,7 +601,7 @@ export async function updateAccountPassword(newPassword: string): Promise<void> 
   const supabase = getSupabaseClient();
   const { error } = await supabase.auth.updateUser({
     password: newPassword,
-    data: { must_change_password: false },
+    data: { has_password: true, must_change_password: false },
   });
   if (error) {
     throw toServiceError(error, 'Unable to update your password.');
@@ -591,7 +655,7 @@ export async function changeAuthenticatedPassword(input: {
 
   const { error: updateError } = await supabase.auth.updateUser({
     password: input.newPassword,
-    data: { must_change_password: false },
+    data: { has_password: true, must_change_password: false },
   });
 
   if (updateError) {
@@ -725,7 +789,7 @@ export function getOAuthRedirectUrl(): string {
   return Linking.createURL('auth-callback');
 }
 
-/** Extracts query and fragment parameters from a Supabase OAuth callback URL. */
+/** Extracts query and fragment parameters from a Supabase OAuth or OTP callback URL. */
 export function parseOAuthCallbackParams(url: string): OAuthCallbackParams {
   const hashIndex = url.indexOf('#');
   const beforeHash = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
@@ -740,6 +804,8 @@ export function parseOAuthCallbackParams(url: string): OAuthCallbackParams {
     code: searchParams.get('code') ?? hashParams.get('code'),
     accessToken: searchParams.get('access_token') ?? hashParams.get('access_token'),
     refreshToken: searchParams.get('refresh_token') ?? hashParams.get('refresh_token'),
+    tokenHash: searchParams.get('token_hash') ?? hashParams.get('token_hash'),
+    type: searchParams.get('type') ?? hashParams.get('type'),
     error: searchParams.get('error') ?? hashParams.get('error'),
     errorDescription:
       searchParams.get('error_description') ?? hashParams.get('error_description'),
@@ -747,10 +813,13 @@ export function parseOAuthCallbackParams(url: string): OAuthCallbackParams {
 }
 
 /**
- * Completes a Supabase OAuth redirect (supporting both PKCE `?code=` and
- * implicit `#access_token=` fragments) without double-exchanging Web sessions.
+ * Completes a Supabase Auth callback URL across OAuth redirects (PKCE `?code=`
+ * or implicit `#access_token=`) and domain-branded email verification links
+ * (`?token_hash=...&type=email|signup|email_change|magiclink|invite`).
  */
-export async function completeOAuthFromUrl(url?: string | null): Promise<Session> {
+export async function completeAuthCallbackFromUrl(
+  url?: string | null
+): Promise<AuthCallbackCompletionResult> {
   const resolvedUrl =
     url?.trim() ||
     (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.href
@@ -763,6 +832,8 @@ export async function completeOAuthFromUrl(url?: string | null): Promise<Session
         code: null,
         accessToken: null,
         refreshToken: null,
+        tokenHash: null,
+        type: null,
         error: null,
         errorDescription: null,
       };
@@ -779,13 +850,51 @@ export async function completeOAuthFromUrl(url?: string | null): Promise<Session
     );
   }
 
+  const supabase = getSupabaseClient();
+
+  if (parsed.tokenHash) {
+    const rawType = parsed.type?.trim().toLowerCase() || 'email';
+    const primaryType: EmailOtpType =
+      rawType === 'signup'
+        ? 'email'
+        : ['email', 'magiclink', 'invite', 'email_change', 'recovery'].includes(rawType)
+          ? (rawType as EmailOtpType)
+          : 'email';
+
+    let { data, error } = await supabase.auth.verifyOtp({
+      token_hash: parsed.tokenHash,
+      type: primaryType,
+    });
+
+    if (error && rawType === 'signup') {
+      const retryResult = await supabase.auth.verifyOtp({
+        token_hash: parsed.tokenHash,
+        type: 'signup',
+      });
+      data = retryResult.data;
+      error = retryResult.error;
+    }
+
+    if (error) {
+      const existingAfterToken = await getSession();
+      if (existingAfterToken) {
+        return { session: existingAfterToken, confirmedEmail: true };
+      }
+      throw toServiceError(
+        error,
+        'This verification link is invalid or has expired. Please request a new one.'
+      );
+    }
+
+    const session = data.session ?? (await getSession());
+    return { session, confirmedEmail: true };
+  }
+
   // Always check whether detectSessionInUrl already stored the session on web.
   const existing = await getSession();
   if (existing) {
-    return existing;
+    return { session: existing, confirmedEmail: false };
   }
-
-  const supabase = getSupabaseClient();
 
   if (parsed.code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(parsed.code);
@@ -793,7 +902,7 @@ export async function completeOAuthFromUrl(url?: string | null): Promise<Session
       throw toServiceError(error, 'Unable to verify social login code. Please try again.');
     }
     if (data.session) {
-      return data.session;
+      return { session: data.session, confirmedEmail: false };
     }
   }
 
@@ -806,7 +915,7 @@ export async function completeOAuthFromUrl(url?: string | null): Promise<Session
       throw toServiceError(error, 'Unable to start social login session. Please try again.');
     }
     if (data.session) {
-      return data.session;
+      return { session: data.session, confirmedEmail: false };
     }
   }
 
@@ -814,13 +923,27 @@ export async function completeOAuthFromUrl(url?: string | null): Promise<Session
     await new Promise((resolve) => setTimeout(resolve, 180));
     const retried = await getSession();
     if (retried) {
-      return retried;
+      return { session: retried, confirmedEmail: false };
     }
   }
 
   throw new ServiceError('Unable to complete social sign-in. Please try again.', {
     code: 'oauth_callback_failed',
   });
+}
+
+/**
+ * Completes a Supabase OAuth redirect (supporting both PKCE `?code=` and
+ * implicit `#access_token=` fragments) without double-exchanging Web sessions.
+ */
+export async function completeOAuthFromUrl(url?: string | null): Promise<Session> {
+  const result = await completeAuthCallbackFromUrl(url);
+  if (!result.session) {
+    throw new ServiceError('Email verified! Please sign in to continue.', {
+      code: 'email_confirmed_no_session',
+    });
+  }
+  return result.session;
 }
 
 function mapOAuthStartError(error: unknown, _provider: OAuthProvider): ServiceError {
@@ -836,14 +959,60 @@ function mapOAuthStartError(error: unknown, _provider: OAuthProvider): ServiceEr
 }
 
 /**
+ * Signs in with a Google ID token obtained natively on Android/iOS or via
+ * Google Identity Services (GIS) on Web without redirecting through `*.supabase.co`.
+ */
+export async function signInWithGoogleIdToken(
+  idToken: string,
+  nonce?: string
+): Promise<OAuthSignInResult> {
+  const trimmedToken = idToken.trim();
+  if (!trimmedToken) {
+    throw new ServiceError('Google sign-in did not return an ID token.', {
+      code: 'google_missing_id_token',
+    });
+  }
+
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.auth.signInWithIdToken({
+    provider: 'google',
+    token: trimmedToken,
+    ...(nonce ? { nonce } : {}),
+  });
+
+  if (error || !data.session) {
+    throw mapOAuthStartError(error ?? new Error('Unable to sign in with Google.'), 'google');
+  }
+
+  const profile = await getCurrentProfile(data.session.user.id);
+  return {
+    status: 'authenticated',
+    session: data.session,
+    user: data.session.user,
+    profile,
+  };
+}
+
+/**
  * Starts Google OAuth via Supabase Auth across Web, Android, and iOS.
  */
 export async function signInWithOAuthProvider(
   provider: OAuthProvider = 'google'
 ): Promise<OAuthSignInResult> {
-  const redirectTo = getOAuthRedirectUrl();
   const isWeb = Platform.OS === 'web';
   const supabase = getSupabaseClient();
+
+  if (!isWeb && provider === 'google') {
+    const nativeResult = await tryNativeGoogleSignIn();
+    if (nativeResult?.status === 'cancelled') {
+      return { status: 'cancelled' };
+    }
+    if (nativeResult?.status === 'id_token') {
+      return signInWithGoogleIdToken(nativeResult.idToken);
+    }
+  }
+
+  const redirectTo = getOAuthRedirectUrl();
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,

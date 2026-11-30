@@ -41,7 +41,7 @@ export default function RegisterScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= DESKTOP_BREAKPOINT;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const { signUp, signInWithOAuth, configError } = useAuth();
+  const { signUp, signInWithOAuth, signInWithGoogleIdToken, configError } = useAuth();
   const { colors } = useTheme();
 
   // Bot protection
@@ -100,6 +100,28 @@ export default function RegisterScreen() {
       }
       // First-time OAuth users have no `profiles` row yet, so Stack.Protected
       // immediately routes them to /complete-profile to enter their details.
+    } catch (error) {
+      setBotVerification(null);
+      setBotResetKey((k) => k + 1);
+      setErrorMessage(toServiceError(error, 'Unable to sign up with Google.').message);
+    } finally {
+      setOauthProvider(null);
+    }
+  }
+
+  async function handleGoogleIdToken(idToken: string, nonce?: string) {
+    setErrorMessage(null);
+    if (!botVerification) {
+      setErrorMessage(
+        'Please complete the "I am not a robot" verification above before signing up with Google.'
+      );
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+
+    setOauthProvider('google');
+    try {
+      await signInWithGoogleIdToken(idToken, nonce);
     } catch (error) {
       setBotVerification(null);
       setBotResetKey((k) => k + 1);
@@ -239,6 +261,9 @@ export default function RegisterScreen() {
         disabled={Boolean(configError) || submitting || !isHumanVerified}
         loadingProvider={oauthProvider}
         onPressProvider={(provider) => void handleOAuthSignUp(provider)}
+        enableWebGis={isHumanVerified}
+        onGoogleIdToken={(idToken, nonce) => void handleGoogleIdToken(idToken, nonce)}
+        onGoogleError={setErrorMessage}
         helperText={
           isHumanVerified
             ? 'Signing up with Google will still ask you to enter your resident details, barangay address, and RA 10173 consent on the next step.'

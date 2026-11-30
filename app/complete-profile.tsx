@@ -26,7 +26,7 @@ import { Banner } from '@/components/StateView';
 import { TermsModal } from '@/components/TermsModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { getOAuthUserSummary } from '@/services/authService';
+import { getOAuthUserSummary, setInitialAccountPassword } from '@/services/authService';
 import { toServiceError } from '@/services/supabase';
 
 /**
@@ -47,12 +47,19 @@ export default function CompleteProfileScreen() {
     INITIAL_PHILIPPINE_ADDRESS_VALUE
   );
 
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordHidden, setPasswordHidden] = useState(true);
+  const [confirmHidden, setConfirmHidden] = useState(true);
+
   const [privacyConsentAccepted, setPrivacyConsentAccepted] = useState(false);
   const [privacyModalVisible, setPrivacyModalVisible] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsModalVisible, setTermsModalVisible] = useState(false);
 
-  const [focusedField, setFocusedField] = useState<'fullName' | 'contact' | null>(null);
+  const [focusedField, setFocusedField] = useState<
+    'fullName' | 'contact' | 'password' | 'confirmPassword' | null
+  >(null);
   const [submitting, setSubmitting] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -76,6 +83,17 @@ export default function CompleteProfileScreen() {
       return;
     }
 
+    if (password || confirmPassword) {
+      if (password.length < 8) {
+        setErrorMessage('Password must be at least 8 characters long.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMessage('Passwords do not match.');
+        return;
+      }
+    }
+
     if (!privacyConsentAccepted) {
       setErrorMessage(
         'You must agree to the Data Privacy Act (RA 10173) consent notice to finish registration.'
@@ -90,6 +108,10 @@ export default function CompleteProfileScreen() {
 
     setSubmitting(true);
     try {
+      if (password) {
+        await setInitialAccountPassword(password);
+      }
+
       await completeOAuthOnboarding({
         fullName,
         address: resolvedAddress.address,
@@ -245,7 +267,96 @@ export default function CompleteProfileScreen() {
               disabled={submitting}
             />
 
-            {/* 3. Privacy & Terms */}
+            {/* 3. Account Password (Optional) */}
+            <View className="gap-3">
+              <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+                Account Password (Optional)
+              </Text>
+              <Text className="text-xs leading-5 text-ink-muted">
+                Optional — set a password now if you also want to sign in with email &amp; password.
+                You can skip this and set one anytime in Settings.
+              </Text>
+
+              <View
+                className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
+                  focusedField === 'password' ? 'border-primary' : 'border-transparent'
+                } ${submitting ? 'opacity-70' : ''}`}
+              >
+                <View className="flex-1">
+                  <Text className="text-xs font-semibold text-primary">
+                    Password (min. 8 characters)
+                  </Text>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Leave blank to use Google only"
+                    placeholderTextColor={colors.inkSubtle}
+                    secureTextEntry={passwordHidden}
+                    autoCapitalize="none"
+                    autoComplete="new-password"
+                    editable={!submitting}
+                    onFocus={() => setFocusedField('password')}
+                    onBlur={() => setFocusedField(null)}
+                    className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
+                    accessibilityLabel="Optional account password"
+                  />
+                </View>
+                <Pressable
+                  onPress={() => setPasswordHidden((prev) => !prev)}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={passwordHidden ? 'Show password' : 'Hide password'}
+                  className="p-1"
+                >
+                  <MaterialIcons
+                    name={passwordHidden ? 'visibility-off' : 'visibility'}
+                    size={22}
+                    color={colors.inkMuted}
+                  />
+                </Pressable>
+              </View>
+
+              {password.length > 0 ? (
+                <View
+                  className={`flex-row items-center rounded-2xl border bg-surface-input px-4 py-3 ${
+                    focusedField === 'confirmPassword' ? 'border-primary' : 'border-transparent'
+                  } ${submitting ? 'opacity-70' : ''}`}
+                >
+                  <View className="flex-1">
+                    <Text className="text-xs font-semibold text-primary">Confirm password</Text>
+                    <TextInput
+                      value={confirmPassword}
+                      onChangeText={setConfirmPassword}
+                      placeholder="Re-enter your password"
+                      placeholderTextColor={colors.inkSubtle}
+                      secureTextEntry={confirmHidden}
+                      autoCapitalize="none"
+                      autoComplete="new-password"
+                      editable={!submitting}
+                      onFocus={() => setFocusedField('confirmPassword')}
+                      onBlur={() => setFocusedField(null)}
+                      className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
+                      accessibilityLabel="Confirm optional account password"
+                    />
+                  </View>
+                  <Pressable
+                    onPress={() => setConfirmHidden((prev) => !prev)}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel={confirmHidden ? 'Show confirm password' : 'Hide confirm password'}
+                    className="p-1"
+                  >
+                    <MaterialIcons
+                      name={confirmHidden ? 'visibility-off' : 'visibility'}
+                      size={22}
+                      color={colors.inkMuted}
+                    />
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+
+            {/* 4. Privacy & Terms */}
             <View className="gap-3">
               <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
                 Privacy &amp; Terms

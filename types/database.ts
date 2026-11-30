@@ -1,6 +1,6 @@
 /**
  * Shared TypeScript types mirroring the PostgreSQL schema in
- * `supabase/migrations/001_schema.sql` through `004_storage.sql`.
+ * `supabase/migrations/001_schema.sql` through `008_oauth_profile_onboarding.sql`.
  *
  * Compatible with `@supabase/supabase-js` v2 generics (`createClient<Database>`).
  */

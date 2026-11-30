@@ -162,6 +162,7 @@ function RootNavigator() {
     >
       <Stack.Screen name="reset-password" />
       <Stack.Screen name="auth-callback" />
+      <Stack.Screen name="turnstile-callback" />
 
       <Stack.Protected
         guard={!isAuthenticated && !needsProfileOnboarding && !isPasswordRecovery}

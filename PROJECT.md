@@ -2,9 +2,9 @@
 
 > Living source of truth for scope, progress, and operational state. Updated at the end of every phase.
 
-**Last updated:** 2026-11-26 (end of Phase 6 — Project Complete)
-**Current phase:** Phase 6 — Complete Documentation & Final Audit — `[x] Completed`
-**Next phase:** Production deployment & user acceptance testing (all 6 build phases complete)
+**Last updated:** 2026-11-30 (Post-Phase 6 production feature releases & desktop/signing hardening)
+**Current phase:** Post-Phase 6 — Production Feature Releases, Responsive Desktop UI, OAuth & Turnstile Security, Automated APK Signing — `[x] Active & Verified`
+**Next phase:** Production maintenance, EAS / Play Store distribution & localization (see Roadmap in `README.md`)
 
 ---
 
@@ -15,31 +15,36 @@
 | App name | DocuDash: A Barangay Document Pre-Processing and Scheduled Pickup Application |
 | Version | 1.0.0 |
 | Repository path | `HighOnKohi/DocuDash` → app root is the repository root |
-| Target platforms | Android, iOS (Expo native builds), Web (Expo Web on Vercel) |
-| Language | TypeScript (strict, plus `noUncheckedIndexedAccess`) |
-| Framework | Expo SDK 58, React Native 0.88, React 19.3, Expo Router 58 (file-based, typed routes) |
-| Styling | NativeWind 4.2 (Tailwind CSS 3.4) with DocuDash design tokens |
+| Live deployment | [www.docudash-ph.online](https://www.docudash-ph.online) ([Vercel portal](https://docu-dash-ph.vercel.app)) |
+| Target platforms | Android (APK release signing via `scripts/sign-apk.mjs`), iOS (Expo native builds), Web / PWA (Vercel) |
+| Language | TypeScript (strict, plus `noUncheckedIndexedAccess` and `noImplicitOverride`) |
+| Framework | Expo SDK 58, React Native 0.88, React 19.3 (React Compiler), Expo Router 58 (file-based, typed routes) |
+| Styling & UI | NativeWind 4.2 (Tailwind CSS 3.4), `ThemeContext` (Light / Dark / System), `expo-glass-effect` + `<GlassSurface>`, mobile `<FloatingPillNavBar />`, desktop layouts (`>= 1024px`) |
 | Icons | `@expo/vector-icons/MaterialIcons` only — no emojis in UI |
-| Backend | Supabase: PostgreSQL, Auth, private Storage, Realtime |
-| Hosting / server API | Vercel: static Expo Web export (`dist/`) + Serverless Functions in `api/` |
-| Design system | Light mode only. Primary `#991B1B`, hover/active `#B91C1C`, surfaces `#FFFFFF`, muted bg `#F8FAFC`, borders `#E2E8F0`, ink `#0F172A` |
+| Backend | Supabase: PostgreSQL 17, Auth (Email/Password + Google OAuth), Storage (`requirements` private + `barangay-assets` public), Realtime |
+| Hosting / server API | Vercel: static Expo Web export (`dist/` + `public/`) + 7 Serverless Functions in `api/` |
+| Design system | Adaptive Light/Dark/System (`constants/theme.ts`). Royal Blue primary (`#01227F` light / `#3B6AE6` dark), Amber-Gold accent (`#FBC128`), surfaces `#FFFFFF` / `#111827`, muted `#F8FAFC` / `#090E1A`, borders `#E2E8F0` / `#1F2A44`, ink `#0F172A` / `#F8FAFC` |
 
 ### Architecture Summary
 
 ```mermaid
 flowchart LR
-  subgraph Client["Expo app (iOS / Android / Web)"]
-    UI["app/ screens + components/ (UI only)"] --> SVC["services/ (all data access)"]
+  subgraph Client["Expo app (Android / iOS / Web SPA)"]
+    UI["app/ screens + components/ + contexts/"] --> SVC["services/ (12 modules)"]
   end
+
   SVC -- "anon key + user JWT (RLS enforced)" --> SB[("Supabase: Postgres, Auth, Storage, Realtime")]
-  SVC -- "user JWT" --> API["Vercel /api functions"]
+  SVC -- "user JWT or Turnstile proof" --> API["Vercel /api functions (7 endpoints)"]
+  SVC -- "PSGC geographic lookup" --> PSGC["PSGC Cloud API"]
   API -- "SUPABASE_SERVICE_ROLE_KEY (server only)" --> SB
+  API -- "siteverify" --> CF["Cloudflare Turnstile"]
+  API -- "SMTP / Resend / Expo Push" --> NOTIFY["Resident & Onboarding Delivery"]
 ```
 
-- **UI layer** (`app/`, `components/`): rendering and navigation only. No Supabase queries or business rules.
-- **Service layer** (`services/`): the only place that talks to Supabase (anon key) or `/api`.
-- **Database layer** (`supabase/migrations/`): RLS on every table, `is_staff()` SECURITY DEFINER helper, atomic `book_pickup_slot()` RPC, private `requirements` bucket with path-scoped policies.
-- **Server layer** (`api/`): privileged operations (QR verification, notifications) using the service role key, which is never shipped to clients.
+- **UI layer** (`app/`, `components/`, `contexts/`, `constants/`): rendering, theme/glass surfaces, responsive breakpoints (`DESKTOP_BREAKPOINT = 1024`), and navigation only. Zero direct Supabase queries.
+- **Service layer** (`services/`): 12 focused modules — the only client layer talking to Supabase (anon key), PSGC Cloud API, or `/api`.
+- **Database layer** (`supabase/migrations/` `001`–`008`): RLS across 9 `public` tables, `is_staff()`/`is_admin()` `SECURITY DEFINER` helpers, atomic `book_pickup_slot()` & `complete_oauth_profile()` RPCs, private `requirements` bucket, and public-read `barangay-assets` QR bucket.
+- **Server layer** (`api/`): 7 privileged endpoints (`app-manager`, `bot-challenge`, `delete-account`, `notify-resident`, `purge-attachments`, `request-barangay-admin`, `verify-pickup`) using `SUPABASE_SERVICE_ROLE_KEY`, Cloudflare Turnstile, SMTP/Resend, and Expo Push — strictly blocked from Metro client bundles.
 
 ---
 
@@ -118,64 +123,42 @@ Legend: `[ ] Pending` · `[~] In Progress` · `[x] Completed`
 - [x] Full verification — `tsc --noEmit` (0 errors), `expo lint` (0 errors/warnings), `expo export -p web` (18 bundles), `expo-doctor` (20/20 checks passed) — 2026-11-26
 - [x] Finalized `PROJECT.md` with 100% status accuracy — 2026-11-26
 
+### Post-Phase 6 Releases & Hardening — `[x] Completed` (2026-11-26 – 2026-11-30)
+
+- [x] **Multi-Barangay PSGC, Hall Locator & GCash/Cash Payments** (`005_barangays_and_payments.sql`, `locationService.ts`, `barangayService.ts`, `PhilippineBarangayPicker.tsx`, `GcashPaymentDetails.tsx`, `app/(admin)/barangay.tsx`) — auto-assigns residents to barangays via PSGC API, supports staff-uploaded Barangay Treasury GCash QR images (`barangay-assets` bucket), downloadable QR + proof uploads (`payment-proof-*`), and audited `verify_request_payment()` RPCs.
+- [x] **Multi-Channel Notifications, Alerts Inbox & Push Tokens** (`006_push_tokens.sql`, `NotificationContext.tsx`, `InAppNotificationBanner.tsx`, `NotificationInboxModal.tsx`, `api/_lib/smtp.ts`, `api/_lib/expoPush.ts`) — adds resident Alerts inbox, in-app toast banners, high-priority native/web alerts, Expo Push token registration, and Gmail/custom SMTP primary email delivery with Resend fallback.
+- [x] **App Manager Control Plane, Right to Erasure & Retention Purge** (`007_app_manager_bootstrap.sql`, `app/(manager)/*`, `ManagerDataContext.tsx`, `api/app-manager.ts`, `api/delete-account.ts`, `api/purge-attachments.ts`, `api/request-barangay-admin.ts`, `.github/workflows/retention-purge.yml`, `supabase/retention_pg_cron.sql`) — adds exclusive privacy-minimized App Manager console, Barangay Admin onboarding workflow (without exposing personal/admin emails in UI), RA 10173 resident self-deletion, and automated 30-day attachment purge jobs.
+- [x] **Cross-Platform Password Recovery & Google OAuth Onboarding** (`008_oauth_profile_onboarding.sql`, `app/reset-password.tsx`, `app/auth-callback.tsx`, `app/complete-profile.tsx`, `components/SocialAuthButtons.tsx`) — supports cross-device recovery links and Google OAuth sign-ups with deferred `/complete-profile` onboarding (`public.complete_oauth_profile`) enforcing RA 10173 consent, PSGC barangay assignment, and phone validation.
+- [x] **Cloudflare Turnstile Bot Protection** (`api/bot-challenge.ts`, `api/_lib/botChallenge.ts`, `services/botProtectionService.ts`, `components/BotProtectionField.tsx`, `components/TurnstileWidget.tsx`/`.web.tsx`) — secures login, registration, and Barangay Admin request forms via Cloudflare Turnstile (inline widget on Web, `expo-web-browser` hosted sheet on Native) + HMAC-SHA256 proof tokens.
+- [x] **Adaptive Royal Blue Theme, Frosted Glass & Responsive Desktop UI** (`ThemeContext.tsx`, `GlassSurface.tsx`, `FloatingPillNavBar.tsx`, `DesktopAuthShell.tsx`) — transitions to Royal Blue (`#01227F` / `#3B6AE6`) + Amber-Gold (`#FBC128`) adaptive light/dark/system palettes, mobile floating pill nav (`< 1024px`), frosted sidebars, and multi-column desktop workspaces (`>= 1024px`) across Auth, Resident, Admin, and Manager screens.
+- [x] **Automated Local Android Release APK Signing** (`plugins/withAndroidReleaseSigning.js`, `scripts/sign-apk.mjs`, `eas.json`) — automates PKCS12 keystore setup, Gradle release builds, `zipalign` + `apksigner` v2 verification, and `JAVA_HOME` / JDK 17–21 auto-detection (tested and verified with Gradle 9.4.1 + Android Studio JBR 21).
+
 ---
 
 ## 3. File Inventory
 
-Paths are relative to the repository root (`./`).
+Paths are relative to the repository root (`./`). `credentials/` (`.jks`, `keystore.properties`) and `.env*` secret files are gitignored and never tracked.
 
-| File | Purpose | Status |
+| Path / Module | Purpose | Status |
 | --- | --- | --- |
-| `PROJECT.md` | Living project master file and progress tracker | Finalized (Phase 6) |
-| `package.json` | Dependencies and scripts (`start`, `web`, `build:web`, `typecheck`, `lint`, `doctor`) | Updated (Phase 5) |
-| `app.json` | Expo config: light UI, Metro web bundler, SPA output, bundle IDs, `expo-camera` plugin (`recordAudioAndroid: false`) | Updated (Phase 5) |
-| `tsconfig.json` | Strict TS config, `@/*` → project root | Updated (Phase 1) |
-| `babel.config.js` | `babel-preset-expo` with NativeWind JSX import source | Created (Phase 1) |
-| `metro.config.js` | NativeWind Metro wrapper; blocks `api/` and `supabase/` from bundle | Created (Phase 1) |
-| `tailwind.config.js` | Tailwind content paths, NativeWind preset, design tokens | Created (Phase 1) |
-| `global.css` | Tailwind layer directives | Created (Phase 1) |
-| `nativewind-env.d.ts` | `className` typings for React Native | Created (Phase 1) |
-| `eslint.config.js` | ESLint flat config (`eslint-config-expo`) | Created (Phase 1) |
-| `.prettierrc` | Prettier config with Tailwind class sorting | Created (Phase 1) |
-| `vercel.json` | Vercel build, SPA rewrite (excludes `/api`), headers, `api/*.ts` function `maxDuration: 10` | Updated (Phase 3) |
-| `.env.example` | Client vs. server-only environment variable template (including optional Resend vars) | Updated (Phase 3) |
-| `.gitignore` | Adds `.vercel/` and `.env*` (except `.env.example`) | Updated (Phase 1) |
-| `constants/theme.ts` | Raw color tokens and desktop breakpoint | Created (Phase 1) |
-| `constants/format.ts` | PHP currency, Asia/Manila date/time, and status label formatters | Created (Phase 4) |
-| `contexts/AuthContext.tsx` | Session/profile provider with role helpers and `services/authService` bridge | Created (Phase 4) |
-| `types/assets.d.ts` | Ambient `*.css` module declaration (TS 6 side-effect import checking) | Created (Phase 1) |
-| `app/_layout.tsx` | Root layout: global CSS, light theme, `AuthProvider`, `Stack.Protected` role guards | Updated (Phase 4) |
-| `app/index.tsx` | Public landing screen with Sign In / Register actions | Updated (Phase 4) |
-| `components/BrandMark.tsx` | Logo lockup (Material Icon + wordmark) | Created (Phase 1) |
-| `components/FeatureCard.tsx` | Stateless icon/title/description card | Created (Phase 1) |
-| `components/Button.tsx`, `TextField.tsx`, `Card.tsx`, `StatusBadge.tsx`, `StateView.tsx`, `QrCodeMatrix.tsx`, `RequestCard.tsx` | Reusable light-mode UI component library & vector QR pass renderer | Created (Phase 4) |
-| `components/QrScannerView.tsx`, `QrScannerView.web.tsx` | Cross-platform camera QR scanner (`expo-camera` native, webcam + `jsqr` web) | Created (Phase 5) |
-| `AGENTS.md` | Agent guidance (routing note updated to root `app/`) | Updated (Phase 1) |
-| `supabase/migrations/001_schema.sql` | Tables, enums, constraints, indexes, triggers, Realtime, seed | Created (Phase 2) |
-| `supabase/migrations/002_rls_policies.sql` | RLS policies, `is_staff()`/`is_admin()`, column guards, QR generation | Created (Phase 2) |
-| `supabase/migrations/003_rpc_functions.sql` | `book_pickup_slot()`, reject slot release, `verify_pickup()`, retention helper | Created (Phase 2) |
-| `supabase/migrations/004_storage.sql` | Private `requirements` bucket and path-scoped Storage RLS | Created (Phase 2) |
-| `types/database.ts` | Shared `Database` generics, domain aliases, API payload/response/error contracts | Updated (Phase 3) |
-| `services/supabase.ts` | Typed client (anon key only), platform storage, `ServiceError`, `/api` caller | Created (Phase 3) |
-| `services/authService.ts` | Registration (RA 10173 consent), login/logout, profile & auth state | Created (Phase 3) |
-| `services/requestService.ts` | Requests CRUD, staff workflow transitions, `/api` calls, Realtime | Created (Phase 3) |
-| `services/storageService.ts` | Path-scoped `requirements` uploads (`upsert: false`), 60s signed URLs | Created (Phase 3) |
-| `services/scheduleService.ts` | Pickup slot CRUD, atomic `book_pickup_slot` RPC, Realtime | Created (Phase 3) |
-| `services/auditService.ts` | Append-only audit log inserts and staff audit trail queries | Created (Phase 3) |
-| `api/_lib/supabaseAdmin.ts` | Server-only Supabase service-role client (blocked from Metro bundle) | Created (Phase 3) |
-| `api/_lib/http.ts` | Strict `ALLOWED_ORIGINS` CORS, preflight, security headers, JSON errors | Created (Phase 3) |
-| `api/_lib/auth.ts` | Bearer JWT verification + `staff`/`admin` profile role guard | Created (Phase 3) |
-| `api/_lib/resend.ts` | Server-only Resend Node SDK client (template sending, idempotency, retries) | Created (Phase 3) |
-| `api/verify-pickup.ts` | `POST /api/verify-pickup` — atomic QR pickup verification + receipt | Created (Phase 3) |
-| `api/notify-resident.ts` | `POST /api/notify-resident` — staff notification dispatch + audit log | Created (Phase 3) |
-| `app/(auth)/_layout.tsx`, `login.tsx`, `register.tsx` | Resident/staff login and RA 10173 registration screens | Created (Phase 4) |
-| `app/(resident)/_layout.tsx`, `index.tsx`, `request-new.tsx`, `request/[id].tsx`, `profile.tsx` | Resident tab navigator, dashboard, request form, QR tracker, profile & privacy | Created (Phase 4) |
-| `app/(admin)/_layout.tsx`, `index.tsx`, `requests/[id].tsx`, `schedules.tsx`, `scanner.tsx` | Staff web portal: sidebar, queue & metrics, 60s requirement viewer, schedule CRUD, QR scanner | Created (Phase 5) |
-| `README.md` | Complete app overview, features, tech stack, setup, quickstart, and scripts | Created (Phase 6) |
-| `docs/ARCHITECTURE.md` | System diagrams, 4-layer architecture, `Stack.Protected` routing, QR & Realtime flows | Created (Phase 6) |
-| `docs/SECURITY.md` | Full RLS policy matrix vs. code paths, triggers, RA 10173 compliance, secret hygiene | Created (Phase 6) |
-| `docs/API_AND_DB.md` | Complete Postgres schema, RPCs, Storage bucket, service layer, and `/api/*` spec | Created (Phase 6) |
-| `docs/DEPLOYMENT.md` | Supabase, Resend, Vercel, EAS mobile builds, and RA 10173 retention job guide | Created (Phase 6) |
+| `PROJECT.md`, `README.md`, `AGENTS.md` | Master project tracker, overview, and agent development rules | Updated (2026-11-30) |
+| `docs/ARCHITECTURE.md`, `SECURITY.md`, `API_AND_DB.md`, `DEPLOYMENT.md`, `EMAIL_TEMPLATES.md` | System architecture, RLS matrix, schema/API specs, deployment guide, and auth emails | Updated (2026-11-30) |
+| `package.json`, `app.json`, `eas.json`, `vercel.json`, `metro.config.js`, `tailwind.config.js`, `tsconfig.json`, `eslint.config.js`, `.env.example` | Project dependencies/scripts, Expo CNG/plugins (`expo-camera`, `expo-notifications`, `withAndroidReleaseSigning`), EAS profiles, Vercel SPA/serverless config, Metro server-dir blocklist | Active (2026-11-30) |
+| `plugins/withAndroidReleaseSigning.js`, `scripts/sign-apk.mjs` | Expo Android release signing plugin + automated keystore/Gradle/JDK 17–21 APK signer | Active (`sign-apk.mjs` updated 2026-11-29) |
+| `public/index.html`, `manifest.json`, `icons/*`, `apple-touch-icon.png` | Installable PWA web shell, manifest, and app icons | Active |
+| `constants/theme.ts`, `constants/format.ts` | Adaptive Royal Blue/Amber-Gold light & dark CSS variables, `DESKTOP_BREAKPOINT = 1024`, PHP/Manila formatters | Active |
+| `contexts/AuthContext.tsx`, `ThemeContext.tsx`, `NotificationContext.tsx`, `ManagerDataContext.tsx` | Auth & OAuth onboarding state, theme provider, notification inbox/push controller, App Manager state | Active |
+| `app/_layout.tsx`, `auth-callback.tsx`, `complete-profile.tsx`, `reset-password.tsx` | Root `<Stack.Protected>` guards (`(auth)`, `complete-profile`, `(resident)`, `(admin)`, `(manager)`), OAuth callback, onboarding, password recovery | Active |
+| `app/(auth)/*` | Welcome (`index`), Sign In (`login`), Register (`register`), and Barangay Admin Request (`barangay-admin-request`) screens with `DesktopAuthShell`, Google OAuth, Turnstile, and RA 10173 consent | Active |
+| `app/(resident)/*` | Mobile `<FloatingPillNavBar />` / frosted desktop sidebar (`_layout`), Dashboard (`(tabs)/index`), Request Wizard (`request-new`), Profile (`profile`), and Tracker (`request/[id]`) | Active |
+| `app/(admin)/*` | Frosted sidebar / mobile header (`_layout`), FIFO queue (`index`), 60s signed requirement & payment review (`requests/[id]`), slots (`schedules`), QR scanner (`scanner`), office/GCash settings (`barangay`) | Active |
+| `app/(manager)/*` | Exclusive App Manager console: frosted sidebar (`_layout`), overview (`index`), users/admin requests (`users`), barangays/catalogue (`barangays`), audit & purge tools (`system`) | Active |
+| `components/*` | UI primitives, `GlassSurface`, `FloatingPillNavBar`, `DesktopAuthShell`, `SocialAuthButtons`, `BotProtectionField`, `TurnstileWidget(.web)`, `PhilippineAddressFields`, `PhilippineBarangayPicker`, `GcashPaymentDetails`, `QrCodeMatrix`, `QrScannerView(.web)`, and modals | Active (30 components) |
+| `services/*` | Client data access layer (`supabase`, `authService`, `barangayService`, `botProtectionService`, `locationService`, `managerService`, `notificationService`, `permissionService`, `requestService`, `scheduleService`, `storageService`, `auditService`) | Active (12 modules) |
+| `api/*` & `api/_lib/*` | Server-only Vercel functions (`app-manager`, `bot-challenge`, `delete-account`, `notify-resident`, `purge-attachments`, `request-barangay-admin`, `verify-pickup`) and helpers (`auth`, `botChallenge`, `expoPush`, `http`, `resend`, `retentionPurge`, `smtp`, `supabaseAdmin`) | Active (7 endpoints + 8 helpers) |
+| `supabase/migrations/001`–`008` & `retention_pg_cron.sql` | Idempotent Postgres schema, RLS policies, atomic RPCs, Storage buckets (`requirements`, `barangay-assets`), barangays/payments, push tokens, App Manager bootstrap, OAuth deferred onboarding, and scheduled retention SQL | Active (8 migrations) |
+| `.github/workflows/retention-purge.yml` | Daily 03:00 AM `Asia/Manila` GitHub Actions workflow calling `POST /api/purge-attachments` | Active |
+| `types/database.ts`, `types/assets.d.ts` | Strict TypeScript database schema, RPC contracts, API contracts, and CSS ambient types | Active |
 
 ---
 
@@ -183,19 +166,22 @@ Paths are relative to the repository root (`./`).
 
 ### Client (bundled, `EXPO_PUBLIC_*`) — set in `.env.local`, EAS, and Vercel
 
-- [ ] `EXPO_PUBLIC_SUPABASE_URL` — Supabase project URL.
-- [ ] `EXPO_PUBLIC_SUPABASE_ANON_KEY` — anon/public key (safe; RLS enforced).
-- [ ] `EXPO_PUBLIC_API_BASE_URL` — absolute Vercel URL for `/api` (optional on web, defaults to same origin; native builds default to `https://docu-dash-ph.vercel.app` when unset).
+- [x] `EXPO_PUBLIC_SUPABASE_URL` — Supabase project URL.
+- [x] `EXPO_PUBLIC_SUPABASE_ANON_KEY` — anon/public key (safe; RLS enforced).
+- [x] `EXPO_PUBLIC_API_BASE_URL` — absolute Vercel URL for `/api` (optional on web, defaults to same origin; native builds default to `https://docu-dash-ph.vercel.app` when unset).
+- [x] `EXPO_PUBLIC_TURNSTILE_SITE_KEY` — Cloudflare Turnstile public site key for Web & Native Bot Protection.
 
 ### Server-only (Vercel Project Settings → Environment Variables; never `EXPO_PUBLIC_`)
 
-- [ ] `SUPABASE_URL` — same project URL, read by `/api`.
-- [ ] `SUPABASE_SERVICE_ROLE_KEY` — bypasses RLS; used only inside `/api`.
-- [ ] `ALLOWED_ORIGINS` — comma-separated CORS allow-list for `/api` (`https://docu-dash-ph.vercel.app` is included by default).
-- [ ] `CRON_SECRET` — optional; protects the scheduled retention purge job.
-- [ ] `RESEND_API_KEY` — optional; sending-only Resend API key for `/api/notify-resident` (falls back to in-app Realtime + audit log when unset).
-- [ ] `NOTIFICATION_FROM_EMAIL` — optional; verified sender (or `DocuDash <onboarding@resend.dev>` for sandbox testing).
-- [ ] `RESEND_TEMPLATE_ID` — optional; published Resend template ID or alias (defaults to `docudash-status-update`).
+- [x] `SUPABASE_URL` — same project URL, read by `/api`.
+- [x] `SUPABASE_SERVICE_ROLE_KEY` — bypasses RLS; used only inside `/api`.
+- [x] `ALLOWED_ORIGINS` — comma-separated CORS allow-list for `/api` (include custom domain `https://www.docudash-ph.online`, Vercel domain, and local dev).
+- [x] `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile secret key used by `POST /api/bot-challenge`.
+- [x] `BOT_CHALLENGE_SECRET` — optional HMAC-SHA256 signing secret for short-lived Turnstile proof tokens.
+- [x] `CRON_SECRET` — optional; protects scheduled RA 10173 retention purge runs.
+- [x] `APP_MANAGER_EMAIL` / `ADMIN_REQUEST_EMAIL` — optional server-only inbox addresses for App Manager exclusivity and Barangay Admin application routing.
+- [x] `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` — optional primary SMTP delivery (Gmail App Password or custom SMTP) for `/api/notify-resident`, `/api/request-barangay-admin`, and `/api/app-manager`.
+- [x] `RESEND_API_KEY` / `NOTIFICATION_FROM_EMAIL` / `RESEND_TEMPLATE_ID` — optional fallback email delivery via Resend when SMTP is unset.
 
 ---
 
@@ -263,22 +249,28 @@ Paths are relative to the repository root (`./`).
 - Code hygiene & layering scan — 0 direct Supabase imports in `app/` or `components/`, 0 emojis in UI, 0 tracked `.env` files.
 - `npm audit --omit=dev` — 0 high/critical production advisories (3 moderate transitive advisories in Expo's `@expo/fingerprint` build tooling).
 
+### Verification results (Latest — 2026-11-29 / 2026-11-30)
+
+- `npx tsc --noEmit` — passes (0 errors).
+- `npx expo lint` — passes (0 errors/warnings, including React 19 Compiler checks).
+- `npx expo export -p web` — succeeds cleanly to `dist/` (31 web bundles; React Compiler enabled).
+- **Security & hygiene scans (2026-11-29):** `layer_violations=0`, `project_source_email_hits=0`, `dist_email_hits=0`, `dist_secret_leaks=0`.
+- **Android release APK build (`node scripts/sign-apk.mjs`, 2026-11-29):** Built and signed `android/app/build/outputs/apk/release/app-release.apk` (`BUILD SUCCESSFUL in 31m 36s`, `955` actionable tasks) using auto-detected Android Studio JBR JDK `21.0.9`; verified APK Signature Scheme v2 (`Verifies`).
+
 ### Known issues / notes
 
-- **App root is the repository root.** Commit `13db8fd` moved the Expo project out of `DocuDash/` to the repo root. On Vercel, leave **Root Directory** as the default (`./`). A leftover template `DocuDash/README.md` can be deleted.
-- **First admin account.** Signup always creates `resident`. Promote the first admin once in the Supabase SQL Editor: `update public.profiles set role = 'admin' where id = '<user uuid>';` (the SQL Editor runs as `postgres`, a trusted path). After that, admins promote staff from the app.
-- **Storage upserts.** `requirements` has no UPDATE policy, so uploads must use `upsert: false` (replace = delete + upload). Phase 3 `storageService` must follow this.
-- **`@expo/vector-icons` deprecation notice.** Expo docs mark it as slated for deprecation in favor of `@react-native-vector-icons/*`. It is still the SDK 58-compatible package and is used per project requirements; migrating later is a mechanical import change.
-- **NativeWind version.** NativeWind 4.2.7 (stable, Tailwind 3) is used; NativeWind 5 is still a release candidate.
-- **`npm audit --omit=dev`** reports 3 moderate advisories in transitive Expo build tooling (`@expo/fingerprint`); 0 high/critical runtime vulnerabilities.
+- **App root is the repository root.** On Vercel, leave **Root Directory** as the default (`./`).
+- **First admin / App Manager setup.** Standard signup always creates `resident`. For barangay staff/admin, either promote the first admin once in SQL (`update public.profiles set role = 'admin' where id = '<user uuid>';`), submit through `/barangay-admin-request`, or approve through the App Manager portal (`/(manager)`).
+- **Turnstile hostname allowlist.** Ensure `www.docudash-ph.online`, `docu-dash-ph.vercel.app`, and `localhost` are listed under allowed hostnames in the Cloudflare Turnstile widget dashboard (otherwise widget error `110200` occurs).
+- **Storage upserts.** `requirements` has no `UPDATE` policy, so uploads must use `upsert: false` (replace = delete + upload). Both requirements and `payment-proof-*` receipts follow this pattern.
+- **Native modules & Android APK builds.** After changing `app.json` or `plugins/`, re-run `node scripts/sign-apk.mjs --prebuild` so Continuous Native Generation regenerates `android/` cleanly. `scripts/sign-apk.mjs` handles `JAVA_HOME` normalization and JDK 17–21 auto-selection automatically.
+- **`@expo/vector-icons` deprecation notice.** Retained as the SDK 58-compatible icon library (`MaterialIcons` only).
 
-### Pending manual steps
+### Pending / ongoing maintenance
 
-- [ ] Confirm migrations `001` → `004` are applied in your production Supabase SQL Editor and promote your first admin user (`update public.profiles set role = 'admin' where id = '<uuid>';`).
-- [ ] Add all client (`EXPO_PUBLIC_*`) and server-only (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_ORIGINS`, optional Resend vars) environment variables in Vercel Project Settings and deploy `main`.
-- [ ] *(Optional, for emailing real residents)* Register and verify a sending domain in Resend, then update `NOTIFICATION_FROM_EMAIL` from `onboarding@resend.dev` to your domain.
-- [ ] *(Optional)* Remove leftover template file `DocuDash/README.md`.
+- [ ] Configure EAS / App Store / Play Store credentials and FCM/APNs keys when publishing to official mobile stores.
+- [ ] *(Optional)* Configure Tagalog / Cebuano / Ilocano localization strings.
 
 ### Next actions
 
-1. Commit and push Phase 6 documentation & audit updates to `main`, verify the live Vercel deployment + Supabase Auth/RLS/Storage end-to-end flow, and optionally create EAS mobile builds (`docs/DEPLOYMENT.md`).
+1. Commit and push documentation refresh updates to `main`, verify Vercel production deployment on `https://www.docudash-ph.online`, and keep offline backups of `credentials/` for future signed Android APK releases.
