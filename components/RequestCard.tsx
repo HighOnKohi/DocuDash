@@ -1,6 +1,8 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
+import { GlassSurface } from '@/components/GlassSurface';
+import { FadeSlideIn, ScalePressable } from '@/components/MotionPrimitives';
 import {
   formatDateTime,
   formatFee,
@@ -16,10 +18,11 @@ import { StatusBadge } from './StatusBadge';
 export interface RequestCardProps {
   request: RequestWithDetails;
   onPress: () => void;
+  index?: number;
 }
 
-export function RequestCard({ request, onPress }: RequestCardProps) {
-  const { colors } = useTheme();
+export function RequestCard({ request, onPress, index = 0 }: RequestCardProps) {
+  const { colors, isDark } = useTheme();
   const documentName = request.document_type?.name ?? 'Barangay Document';
   const feeAmount = request.payment_amount || (request.document_type?.fee ?? 0);
   const feeLabel = formatFee(feeAmount);
@@ -32,15 +35,10 @@ export function RequestCard({ request, onPress }: RequestCardProps) {
         )
       : 'Free';
   const slot = request.pickup_slot;
+  const isReady = request.status === 'ready';
 
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Open ${documentName} request, status ${request.status}`}
-      className="gap-3 rounded-card border border-border bg-surface p-4"
-      style={({ pressed }) => (pressed ? { opacity: 0.92 } : undefined)}
-    >
+  const cardBody = (
+    <View className="gap-3 p-4">
       <View className="flex-row items-start justify-between gap-3">
         <View className="flex-1 gap-1">
           <Text className="text-base font-bold text-ink">{documentName}</Text>
@@ -74,11 +72,44 @@ export function RequestCard({ request, onPress }: RequestCardProps) {
 
         <View className="flex-row items-center gap-0.5">
           <Text className="text-xs font-semibold text-primary">
-            {request.status === 'ready' ? 'View QR Pass' : 'Details'}
+            {isReady ? 'View QR Pass' : 'Details'}
           </Text>
           <MaterialIcons name="chevron-right" size={18} color={colors.primary} />
         </View>
       </View>
-    </Pressable>
+    </View>
+  );
+
+  return (
+    <FadeSlideIn delay={Math.min(index, 8) * 40} duration={280}>
+      <ScalePressable
+        onPress={onPress}
+        pressedScale={0.985}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${documentName} request, status ${request.status}`}
+      >
+        <GlassSurface
+          intensity={isReady ? 'regular' : 'subtle'}
+          interactive
+          borderRadius={18}
+          tintColor={
+            isReady
+              ? isDark
+                ? 'rgba(59, 106, 230, 0.16)'
+                : 'rgba(238, 242, 255, 0.84)'
+              : undefined
+          }
+          style={
+            isReady
+              ? {
+                  borderColor: isDark ? 'rgba(96, 165, 250, 0.4)' : 'rgba(1, 34, 127, 0.25)',
+                }
+              : undefined
+          }
+        >
+          {cardBody}
+        </GlassSurface>
+      </ScalePressable>
+    </FadeSlideIn>
   );
 }

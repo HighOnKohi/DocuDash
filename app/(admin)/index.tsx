@@ -13,6 +13,8 @@ import {
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { GlassGroup, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
+import { ScalePressable } from '@/components/MotionPrimitives';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StatusBadge } from '@/components/StatusBadge';
 import {
@@ -45,6 +47,7 @@ const STATUS_FILTERS: { key: QueueFilter; label: string }[] = [
 
 export default function AdminDashboardScreen() {
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const todayManila = useMemo(() => getTodayManilaDate(), []);
 
   const [requests, setRequests] = useState<RequestWithDetails[]>([]);
@@ -170,6 +173,7 @@ export default function AdminDashboardScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       contentContainerStyle={{ padding: 24, paddingBottom: FLOATING_NAV_CLEARANCE }}
       refreshControl={
         <RefreshControl
@@ -210,50 +214,62 @@ export default function AdminDashboardScreen() {
         </View>
 
         {/* Daily pickup & queue metrics */}
-        <View className="flex-row flex-wrap gap-3">
-          <View className="min-w-[155px] flex-1 rounded-card border border-border bg-surface p-4">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-xs font-semibold text-ink-subtle">Pending Queue</Text>
-              <MaterialIcons name="schedule" size={18} color={colors.warning} />
+        <GlassGroup spacing={12} className="flex-row flex-wrap gap-3">
+          <GlassSurface intensity="subtle" borderRadius={16} style={{ minWidth: 155, flex: 1 }}>
+            <View className="p-4">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-xs font-semibold text-ink-subtle">Pending Queue</Text>
+                <MaterialIcons name="schedule" size={18} color={colors.warning} />
+              </View>
+              <Text className="mt-1.5 text-3xl font-bold text-ink">{metrics.counts.pending}</Text>
+              <Text className="mt-0.5 text-xs text-ink-muted">Awaiting staff intake</Text>
             </View>
-            <Text className="mt-1.5 text-3xl font-bold text-ink">{metrics.counts.pending}</Text>
-            <Text className="mt-0.5 text-xs text-ink-muted">Awaiting staff intake</Text>
-          </View>
+          </GlassSurface>
 
-          <View className="min-w-[155px] flex-1 rounded-card border border-border bg-surface p-4">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-xs font-semibold text-ink-subtle">Under Review</Text>
-              <MaterialIcons name="rate-review" size={18} color={colors.info} />
+          <GlassSurface intensity="subtle" borderRadius={16} style={{ minWidth: 155, flex: 1 }}>
+            <View className="p-4">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-xs font-semibold text-ink-subtle">Under Review</Text>
+                <MaterialIcons name="rate-review" size={18} color={colors.info} />
+              </View>
+              <Text className="mt-1.5 text-3xl font-bold text-ink">{metrics.counts.reviewing}</Text>
+              <Text className="mt-0.5 text-xs text-ink-muted">In active verification</Text>
             </View>
-            <Text className="mt-1.5 text-3xl font-bold text-ink">{metrics.counts.reviewing}</Text>
-            <Text className="mt-0.5 text-xs text-ink-muted">In active verification</Text>
-          </View>
+          </GlassSurface>
 
-          <View className="min-w-[155px] flex-1 rounded-card border border-border bg-surface p-4">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-xs font-semibold text-ink-subtle">Ready for Pickup</Text>
-              <MaterialIcons name="qr-code-2" size={18} color={colors.primary} />
+          <GlassSurface
+            intensity="subtle"
+            borderRadius={16}
+            style={{ minWidth: 155, flex: 1, borderColor: colors.primary + '38' }}
+          >
+            <View className="p-4">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-xs font-semibold text-ink-subtle">Ready for Pickup</Text>
+                <MaterialIcons name="qr-code-2" size={18} color={colors.primary} />
+              </View>
+              <Text className="mt-1.5 text-3xl font-bold text-primary">{metrics.counts.ready}</Text>
+              <Text className="mt-0.5 text-xs text-ink-muted">
+                {metrics.todayPickupsReady} scheduled today
+              </Text>
             </View>
-            <Text className="mt-1.5 text-3xl font-bold text-primary">{metrics.counts.ready}</Text>
-            <Text className="mt-0.5 text-xs text-ink-muted">
-              {metrics.todayPickupsReady} scheduled today
-            </Text>
-          </View>
+          </GlassSurface>
 
-          <View className="min-w-[155px] flex-1 rounded-card border border-border bg-surface p-4">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-xs font-semibold text-ink-subtle">Today&apos;s Capacity</Text>
-              <MaterialIcons name="event-available" size={18} color={colors.success} />
+          <GlassSurface intensity="subtle" borderRadius={16} style={{ minWidth: 155, flex: 1 }}>
+            <View className="p-4">
+              <View className="flex-row items-center justify-between">
+                <Text className="text-xs font-semibold text-ink-subtle">Today&apos;s Capacity</Text>
+                <MaterialIcons name="event-available" size={18} color={colors.success} />
+              </View>
+              <Text className="mt-1.5 text-3xl font-bold text-ink">
+                {metrics.todayBooked}
+                <Text className="text-lg font-medium text-ink-subtle">/{metrics.todayCapacity}</Text>
+              </Text>
+              <Text className="mt-0.5 text-xs text-ink-muted">
+                {metrics.todayCompleted} released today
+              </Text>
             </View>
-            <Text className="mt-1.5 text-3xl font-bold text-ink">
-              {metrics.todayBooked}
-              <Text className="text-lg font-medium text-ink-subtle">/{metrics.todayCapacity}</Text>
-            </Text>
-            <Text className="mt-0.5 text-xs text-ink-muted">
-              {metrics.todayCompleted} released today
-            </Text>
-          </View>
-        </View>
+          </GlassSurface>
+        </GlassGroup>
 
         {/* Today's pickup windows summary */}
         {todaySlots.length > 0 ? (
@@ -318,32 +334,44 @@ export default function AdminDashboardScreen() {
         <Card title="Resident Requests" subtitle="Oldest submissions first (FIFO processing queue).">
           <View className="gap-4">
             <View className="flex-row flex-wrap items-center justify-between gap-3">
-              <View className="flex-row flex-wrap gap-2">
+              <GlassGroup spacing={8} className="flex-row flex-wrap gap-2">
                 {STATUS_FILTERS.map((item) => {
                   const selected = statusFilter === item.key;
+                  if (selected) {
+                    return (
+                      <ScalePressable
+                        key={item.key}
+                        onPress={() => setStatusFilter(item.key)}
+                        pressedScale={0.96}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        className="rounded-full border border-primary bg-primary px-3 py-1.5"
+                      >
+                        <Text className="text-xs font-semibold text-white">
+                          {item.label} ({metrics.counts[item.key]})
+                        </Text>
+                      </ScalePressable>
+                    );
+                  }
                   return (
-                    <Pressable
+                    <ScalePressable
                       key={item.key}
                       onPress={() => setStatusFilter(item.key)}
+                      pressedScale={0.96}
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
-                      className={`rounded-full border px-3 py-1.5 ${
-                        selected
-                          ? 'border-primary bg-primary'
-                          : 'border-border bg-surface-muted'
-                      }`}
                     >
-                      <Text
-                        className={`text-xs font-semibold ${
-                          selected ? 'text-white' : 'text-ink-muted'
-                        }`}
-                      >
-                        {item.label} ({metrics.counts[item.key]})
-                      </Text>
-                    </Pressable>
+                      <GlassSurface intensity="subtle" interactive borderRadius={9999}>
+                        <View className="px-3 py-1.5">
+                          <Text className="text-xs font-semibold text-ink-muted">
+                            {item.label} ({metrics.counts[item.key]})
+                          </Text>
+                        </View>
+                      </GlassSurface>
+                    </ScalePressable>
                   );
                 })}
-              </View>
+              </GlassGroup>
 
               <View className="min-w-[240px] flex-1 flex-row items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 lg:max-w-xs">
                 <MaterialIcons name="search" size={18} color={colors.inkSubtle} />

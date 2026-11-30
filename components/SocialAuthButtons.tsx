@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { GlassSurface } from '@/components/GlassSurface';
+import { ScalePressable } from '@/components/MotionPrimitives';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { OAuthProvider } from '@/types/database';
 
@@ -79,26 +81,32 @@ export function SocialAuthButtons({
           onUnavailable={() => setGisUnavailable(true)}
         />
       ) : (
-        <Pressable
+        <ScalePressable
           onPress={() => onPressProvider('google')}
           disabled={disabled || isBusy}
+          pressedScale={0.98}
+          containerStyle={{ width: '100%' }}
           accessibilityRole="button"
           accessibilityLabel={`${verb} with Google`}
           accessibilityState={{ disabled: disabled || isBusy, busy: loadingProvider === 'google' }}
-          className={`min-h-[50px] w-full flex-row items-center justify-center gap-3 rounded-full border border-border-strong bg-surface px-5 ${
-            disabled || isBusy ? 'opacity-55' : ''
-          }`}
-          style={({ pressed }) =>
-            pressed && !disabled && !isBusy ? { opacity: 0.85 } : undefined
-          }
+          className={disabled || isBusy ? 'w-full opacity-55' : 'w-full'}
         >
-          {loadingProvider === 'google' ? (
-            <ActivityIndicator size="small" color={colors.primary} />
-          ) : (
-            <GoogleMark />
-          )}
-          <Text className="text-sm font-bold text-ink">{verb} with Google</Text>
-        </Pressable>
+          <GlassSurface
+            intensity="subtle"
+            interactive={!disabled && !isBusy}
+            borderRadius={9999}
+            style={{ width: '100%' }}
+          >
+            <View className="min-h-[50px] w-full flex-row items-center justify-center gap-3 px-5">
+              {loadingProvider === 'google' ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <GoogleMark />
+              )}
+              <Text className="text-sm font-bold text-ink">{verb} with Google</Text>
+            </View>
+          </GlassSurface>
+        </ScalePressable>
       )}
 
       {helperText ? (

@@ -6,6 +6,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import { QrScannerView } from '@/components/QrScannerView';
 import { Banner, EmptyState } from '@/components/StateView';
 import { TextField } from '@/components/TextField';
@@ -22,6 +23,7 @@ import type { VerifyPickupResponse } from '@/types/database';
 
 export default function AdminScannerScreen() {
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const [cameraActive, setCameraActive] = useState(false);
   const [manualToken, setManualToken] = useState('');
   const [verifying, setVerifying] = useState(false);
@@ -59,6 +61,7 @@ export default function AdminScannerScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       contentContainerStyle={{ padding: 24, paddingBottom: FLOATING_NAV_CLEARANCE }}
       keyboardShouldPersistTaps="handled"
     >

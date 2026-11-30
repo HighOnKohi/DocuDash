@@ -7,6 +7,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import {
   PhilippineBarangayPicker,
   type SelectedBarangayLocation,
@@ -37,6 +38,7 @@ const QR_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export default function AdminBarangayOfficeScreen() {
   const { user, profile, refreshProfile } = useAuth();
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const barangayId = profile?.barangay_id ?? null;
 
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
@@ -247,6 +249,7 @@ export default function AdminBarangayOfficeScreen() {
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView

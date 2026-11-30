@@ -18,7 +18,11 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { GcashPaymentDetails } from '@/components/GcashPaymentDetails';
-import { GlassSurface } from '@/components/GlassSurface';
+import {
+  getNestedGlassTileStyle,
+  GlassSurface,
+  useGlassCanvasStyle,
+} from '@/components/GlassSurface';
 import { Banner, LoadingState } from '@/components/StateView';
 import { TextField } from '@/components/TextField';
 import { formatFee, formatSlotDate, formatTimeWindow } from '@/constants/format';
@@ -97,7 +101,8 @@ export default function NewRequestScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= DESKTOP_BREAKPOINT;
   const { profile } = useAuth();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const barangayId = profile?.barangay_id ?? null;
 
   const [barangay, setBarangay] = useState<Barangay | null>(null);
@@ -449,12 +454,11 @@ export default function NewRequestScreen() {
               disabled={submitting}
               accessibilityRole="radio"
               accessibilityState={{ selected }}
-              style={isDesktop ? { flexBasis: '48%', flexGrow: 1 } : undefined}
-              className={`gap-1.5 rounded-lg border p-4 ${
-                selected
-                  ? 'border-primary bg-primary-50'
-                  : 'border-border bg-surface'
-              }`}
+              style={[
+                isDesktop ? { flexBasis: '48%', flexGrow: 1 } : undefined,
+                getNestedGlassTileStyle(isDark, selected),
+              ]}
+              className="gap-1.5 rounded-xl border p-4"
             >
               <View className="flex-row items-center justify-between gap-2">
                 <View className="flex-1 flex-row items-center gap-2">
@@ -465,7 +469,10 @@ export default function NewRequestScreen() {
                   />
                   <Text className="flex-1 text-base font-bold text-ink">{doc.name}</Text>
                 </View>
-                <View className="rounded-full bg-surface px-2.5 py-0.5">
+                <View
+                  style={getNestedGlassTileStyle(isDark, false)}
+                  className="rounded-full border px-2.5 py-0.5"
+                >
                   <Text className="text-xs font-bold text-primary">
                     {formatFee(doc.fee)}
                   </Text>
@@ -509,7 +516,8 @@ export default function NewRequestScreen() {
                         key={suggestion}
                         onPress={() => setPurpose(suggestion)}
                         disabled={submitting}
-                        className="rounded-full border border-border bg-surface-muted px-3 py-1.5"
+                        style={getNestedGlassTileStyle(isDark, false)}
+                        className="rounded-full border px-3 py-1.5"
                       >
                         <Text className="text-xs font-medium text-ink-muted">{suggestion}</Text>
                       </Pressable>
@@ -637,11 +645,8 @@ export default function NewRequestScreen() {
                         disabled={submitting}
                         accessibilityRole="radio"
                         accessibilityState={{ selected: paymentMethod === 'cash' }}
-                        className={`flex-row items-start gap-3 rounded-xl border p-3.5 ${
-                          paymentMethod === 'cash'
-                            ? 'border-primary bg-primary-50'
-                            : 'border-border bg-surface'
-                        }`}
+                        style={getNestedGlassTileStyle(isDark, paymentMethod === 'cash')}
+                        className="flex-row items-start gap-3 rounded-xl border p-3.5"
                       >
                         <MaterialIcons
                           name={
@@ -671,11 +676,8 @@ export default function NewRequestScreen() {
                         disabled={submitting}
                         accessibilityRole="radio"
                         accessibilityState={{ selected: paymentMethod === 'gcash' }}
-                        className={`flex-row items-start gap-3 rounded-xl border p-3.5 ${
-                          paymentMethod === 'gcash'
-                            ? 'border-primary bg-primary-50'
-                            : 'border-border bg-surface'
-                        }`}
+                        style={getNestedGlassTileStyle(isDark, paymentMethod === 'gcash')}
+                        className="flex-row items-start gap-3 rounded-xl border p-3.5"
                       >
                         <MaterialIcons
                           name={
@@ -777,11 +779,8 @@ export default function NewRequestScreen() {
                                 disabled={submitting}
                                 accessibilityRole="radio"
                                 accessibilityState={{ selected }}
-                                className={`rounded-lg border px-3.5 py-2.5 ${
-                                  selected
-                                    ? 'border-primary bg-primary-50'
-                                    : 'border-border bg-surface'
-                                }`}
+                                style={getNestedGlassTileStyle(isDark, selected)}
+                                className="rounded-xl border px-3.5 py-2.5"
                               >
                                 <Text
                                   className={`text-sm font-semibold ${
@@ -833,6 +832,7 @@ export default function NewRequestScreen() {
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
@@ -873,11 +873,7 @@ export default function NewRequestScreen() {
               <View className="w-[390px] gap-6">
                 {step4And5Section}
 
-                <GlassSurface
-                  intensity="prominent"
-                  borderRadius={20}
-                  className="overflow-hidden border border-border-glass"
-                >
+                <GlassSurface intensity="prominent" borderRadius={20}>
                   <View className="gap-4 p-5">
                     <View className="gap-0.5">
                       <Text className="text-base font-bold text-ink">Request Summary</Text>
@@ -886,7 +882,10 @@ export default function NewRequestScreen() {
                       </Text>
                     </View>
 
-                    <View className="gap-2.5 rounded-xl border border-border bg-surface/80 p-3.5">
+                    <View
+                      style={getNestedGlassTileStyle(isDark, false)}
+                      className="gap-2.5 rounded-xl border p-3.5"
+                    >
                       <View className="flex-row items-center justify-between gap-2">
                         <Text className="text-xs text-ink-subtle">Document</Text>
                         <Text className="text-xs font-bold text-ink" numberOfLines={1}>

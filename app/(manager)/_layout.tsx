@@ -9,6 +9,7 @@ import { BrandMark } from '@/components/BrandMark';
 import { Button } from '@/components/Button';
 import { FloatingPillNavBar } from '@/components/FloatingPillNavBar';
 import { GlassSurface } from '@/components/GlassSurface';
+import { ScalePressable } from '@/components/MotionPrimitives';
 import { SettingsButton } from '@/components/SettingsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -225,16 +226,20 @@ export default function ManagerLayout() {
 
             <View className="flex-row items-center gap-2">
               <SettingsButton compact />
-              <Pressable
+              <ScalePressable
                 onPress={() => void handleSignOut()}
                 disabled={signingOut}
+                pressedScale={0.96}
                 accessibilityRole="button"
                 accessibilityLabel="Sign out"
-                className="flex-row items-center gap-1 rounded-lg border border-border px-3 py-1.5"
               >
-                <MaterialIcons name="logout" size={16} color={colors.inkMuted} />
-                <Text className="text-xs font-semibold text-ink-muted">Sign Out</Text>
-              </Pressable>
+                <GlassSurface intensity="subtle" interactive={!signingOut} borderRadius={9999}>
+                  <View className="flex-row items-center gap-1 px-3 py-1.5">
+                    <MaterialIcons name="logout" size={16} color={colors.inkMuted} />
+                    <Text className="text-xs font-semibold text-ink-muted">Sign Out</Text>
+                  </View>
+                </GlassSurface>
+              </ScalePressable>
             </View>
           </View>
         </View>

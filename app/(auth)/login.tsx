@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -20,6 +19,7 @@ import logoSource from '@/assets/images/logo.png';
 import { BotProtectionField } from '@/components/BotProtectionField';
 import { Button } from '@/components/Button';
 import { DesktopAuthShell } from '@/components/DesktopAuthShell';
+import { GlassModal, useGlassCanvasStyle } from '@/components/GlassSurface';
 import { SettingsButton } from '@/components/SettingsModal';
 import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
@@ -35,7 +35,8 @@ export default function LoginScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= DESKTOP_BREAKPOINT;
   const { signIn, signInWithOAuth, signInWithGoogleIdToken, configError } = useAuth();
-  const { colors, themeVars } = useTheme();
+  const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -325,7 +326,8 @@ export default function LoginScreen() {
 
   return (
     <KeyboardAvoidingView
-      className="flex-1 bg-surface"
+      className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       {isDesktop ? (
@@ -413,76 +415,69 @@ export default function LoginScreen() {
       )}
 
       {/* Forgot Password Modal */}
-      <Modal
+      <GlassModal
         visible={resetVisible}
-        transparent
-        animationType="fade"
         onRequestClose={() => setResetVisible(false)}
+        maxWidth={448}
+        padding={20}
       >
-        <View
-          style={themeVars}
-          className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
-        >
-          <View className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-xl">
-            <View className="mb-4 flex-row items-center justify-between">
-              <View className="gap-0.5">
-                <Text className="text-lg font-bold text-ink">Reset your password</Text>
-                <Text className="text-xs text-ink-muted">
-                  We&apos;ll send a reset link to your registered email.
-                </Text>
-              </View>
-              <Pressable
-                onPress={() => setResetVisible(false)}
-                accessibilityRole="button"
-                accessibilityLabel="Close password reset"
-                hitSlop={8}
-                className="rounded-full p-1"
-              >
-                <MaterialIcons name="close" size={20} color={colors.inkMuted} />
-              </Pressable>
-            </View>
+        <View className="mb-4 flex-row items-center justify-between">
+          <View className="gap-0.5">
+            <Text className="text-lg font-bold text-ink">Reset your password</Text>
+            <Text className="text-xs text-ink-muted">
+              We&apos;ll send a reset link to your registered email.
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setResetVisible(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close password reset"
+            hitSlop={8}
+            className="rounded-full p-1"
+          >
+            <MaterialIcons name="close" size={20} color={colors.inkMuted} />
+          </Pressable>
+        </View>
 
-            <View className="gap-4">
-              {resetFeedback ? (
-                <Banner tone={resetFeedback.tone} message={resetFeedback.message} />
-              ) : null}
+        <View className="gap-4">
+          {resetFeedback ? (
+            <Banner tone={resetFeedback.tone} message={resetFeedback.message} />
+          ) : null}
 
-              <View className="rounded-2xl border border-border-strong bg-surface-input px-4 py-3">
-                <Text className="text-xs font-semibold text-primary">Email address</Text>
-                <TextInput
-                  value={resetEmail}
-                  onChangeText={setResetEmail}
-                  placeholder="Enter your email address"
-                  placeholderTextColor={colors.inkSubtle}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  editable={!resetSending}
-                  className="mt-1 min-h-[28px] p-0 text-base font-medium text-ink"
-                  accessibilityLabel="Reset email address"
-                />
-              </View>
+          <View className="rounded-2xl border border-border-strong bg-surface-input px-4 py-3">
+            <Text className="text-xs font-semibold text-primary">Email address</Text>
+            <TextInput
+              value={resetEmail}
+              onChangeText={setResetEmail}
+              placeholder="Enter your email address"
+              placeholderTextColor={colors.inkSubtle}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              editable={!resetSending}
+              className="mt-1 min-h-[28px] p-0 text-base font-medium text-ink"
+              accessibilityLabel="Reset email address"
+            />
+          </View>
 
-              <View className="flex-row items-center justify-end gap-2.5">
-                <Button
-                  label="Cancel"
-                  variant="outline"
-                  size="sm"
-                  disabled={resetSending}
-                  onPress={() => setResetVisible(false)}
-                />
-                <Button
-                  label="Send Reset Link"
-                  variant="primary"
-                  size="sm"
-                  loading={resetSending}
-                  onPress={() => void handleSendReset()}
-                />
-              </View>
-            </View>
+          <View className="flex-row items-center justify-end gap-2.5">
+            <Button
+              label="Cancel"
+              variant="outline"
+              size="sm"
+              disabled={resetSending}
+              onPress={() => setResetVisible(false)}
+            />
+            <Button
+              label="Send Reset Link"
+              variant="primary"
+              size="sm"
+              loading={resetSending}
+              onPress={() => void handleSendReset()}
+            />
           </View>
         </View>
-      </Modal>
+      </GlassModal>
     </KeyboardAvoidingView>
   );
 }

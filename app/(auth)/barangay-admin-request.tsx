@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
+import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import {
   PhilippineBarangayPicker,
   type SelectedBarangayLocation,
@@ -32,6 +33,7 @@ import { toServiceError } from '@/services/supabase';
 export default function BarangayAdminRequestScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
 
   const [manualBarangayMode, setManualBarangayMode] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState<SelectedBarangayLocation>({
@@ -130,7 +132,8 @@ export default function BarangayAdminRequestScreen() {
 
   return (
     <KeyboardAvoidingView
-      className="flex-1 bg-surface"
+      className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView

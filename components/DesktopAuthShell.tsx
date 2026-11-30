@@ -5,7 +5,8 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/BrandMark';
-import { GlassSurface } from '@/components/GlassSurface';
+import { GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
+import { FadeSlideIn, ScalePressable } from '@/components/MotionPrimitives';
 import { SettingsButton } from '@/components/SettingsModal';
 import { useTheme } from '@/contexts/ThemeContext';
 
@@ -78,23 +79,27 @@ export function DesktopAuthTopBar({ activeRoute }: DesktopAuthTopBarProps) {
             </Text>
           </Pressable>
 
-          <Pressable
-            onPress={() => router.push('/(auth)/register')}
-            accessibilityRole="button"
-            className={`rounded-full px-4 py-2 ${
-              activeRoute === 'register'
-                ? 'bg-primary'
-                : 'border border-border-strong bg-surface'
-            }`}
-          >
-            <Text
-              className={`text-sm font-semibold ${
-                activeRoute === 'register' ? 'text-white' : 'text-ink'
-              }`}
+          {activeRoute === 'register' ? (
+            <Pressable
+              onPress={() => router.push('/(auth)/register')}
+              accessibilityRole="button"
+              className="rounded-full bg-primary px-4 py-2"
             >
-              Create Account
-            </Text>
-          </Pressable>
+              <Text className="text-sm font-semibold text-white">Create Account</Text>
+            </Pressable>
+          ) : (
+            <ScalePressable
+              onPress={() => router.push('/(auth)/register')}
+              pressedScale={0.96}
+              accessibilityRole="button"
+            >
+              <GlassSurface intensity="subtle" interactive borderRadius={9999}>
+                <View className="px-4 py-2">
+                  <Text className="text-sm font-semibold text-ink">Create Account</Text>
+                </View>
+              </GlassSurface>
+            </ScalePressable>
+          )}
 
           <Pressable
             onPress={() => router.push('/(auth)/barangay-admin-request')}
@@ -131,10 +136,11 @@ export function DesktopAuthShell({
   children,
 }: DesktopAuthShellProps) {
   const { isDark } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const insets = useSafeAreaInsets();
 
   return (
-    <View className="flex-1 bg-surface-muted">
+    <View className="flex-1 bg-surface-muted" style={glassCanvasStyle}>
       <DesktopAuthTopBar activeRoute={activeRoute} />
 
       <ScrollView
@@ -172,19 +178,20 @@ export function DesktopAuthShell({
               </View>
 
               <View className="gap-3 pt-2">
-                {DESKTOP_WORKFLOW_STEPS.map((step) => (
-                  <View
-                    key={step.title}
-                    className="flex-row items-start gap-3.5 rounded-2xl border border-white/15 bg-white/10 p-4"
-                  >
-                    <View className="h-10 w-10 items-center justify-center rounded-xl bg-amber-400/20">
-                      <MaterialIcons name={step.icon} size={22} color="#FBC128" />
+                {DESKTOP_WORKFLOW_STEPS.map((step, idx) => (
+                  <FadeSlideIn key={step.title} delay={80 + idx * 70} duration={320}>
+                    <View className="flex-row items-start gap-3.5 rounded-2xl border border-white/15 bg-white/10 p-4">
+                      <View className="h-10 w-10 items-center justify-center rounded-xl bg-amber-400/20">
+                        <MaterialIcons name={step.icon} size={22} color="#FBC128" />
+                      </View>
+                      <View className="flex-1 gap-0.5">
+                        <Text className="text-sm font-bold text-white">{step.title}</Text>
+                        <Text className="text-xs leading-5 text-white/75">
+                          {step.description}
+                        </Text>
+                      </View>
                     </View>
-                    <View className="flex-1 gap-0.5">
-                      <Text className="text-sm font-bold text-white">{step.title}</Text>
-                      <Text className="text-xs leading-5 text-white/75">{step.description}</Text>
-                    </View>
-                  </View>
+                  </FadeSlideIn>
                 ))}
               </View>
             </View>
@@ -200,9 +207,11 @@ export function DesktopAuthShell({
 
           {/* Right Frosted Form / Portal Column */}
           <View style={{ width: rightMaxWidth }}>
-            <GlassSurface intensity="prominent" borderRadius={24} style={{ padding: 28 }}>
-              {children}
-            </GlassSurface>
+            <FadeSlideIn delay={100} duration={340}>
+              <GlassSurface intensity="prominent" borderRadius={24} style={{ padding: 28 }}>
+                {children}
+              </GlassSurface>
+            </FadeSlideIn>
           </View>
         </View>
       </ScrollView>

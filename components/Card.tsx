@@ -1,16 +1,28 @@
 import type { PropsWithChildren, ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
+import { GlassSurface, type GlassIntensity } from './GlassSurface';
+
 export interface CardProps extends PropsWithChildren {
   title?: string;
   subtitle?: string;
   rightSlot?: ReactNode;
+  glass?: boolean;
+  glassIntensity?: GlassIntensity;
   className?: string;
 }
 
-export function Card({ title, subtitle, rightSlot, className = '', children }: CardProps) {
-  return (
-    <View className={`rounded-card border border-border bg-surface p-5 ${className}`}>
+export function Card({
+  title,
+  subtitle,
+  rightSlot,
+  glass = true,
+  glassIntensity = 'regular',
+  className = '',
+  children,
+}: CardProps) {
+  const inner = (
+    <>
       {title || subtitle || rightSlot ? (
         <View className="mb-4 flex-row items-start justify-between gap-3">
           <View className="flex-1 gap-0.5">
@@ -21,6 +33,18 @@ export function Card({ title, subtitle, rightSlot, className = '', children }: C
         </View>
       ) : null}
       {children}
-    </View>
+    </>
+  );
+
+  if (glass) {
+    return (
+      <GlassSurface intensity={glassIntensity} borderRadius={20}>
+        <View className={`p-5 ${className}`}>{inner}</View>
+      </GlassSurface>
+    );
+  }
+
+  return (
+    <View className={`rounded-2xl border border-border bg-surface p-5 ${className}`}>{inner}</View>
   );
 }

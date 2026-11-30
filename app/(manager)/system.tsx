@@ -1,7 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState } from 'react';
 import {
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,6 +12,7 @@ import {
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { GlassModal, useGlassCanvasStyle } from '@/components/GlassSurface';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { formatFee } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -25,7 +25,8 @@ import { toServiceError } from '@/services/supabase';
 import type { DocumentType, PurgeAttachmentsResponse } from '@/types/database';
 
 export default function ManagerSystemScreen() {
-  const { colors, themeVars } = useTheme();
+  const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const { data, loading, refreshing, error, refresh } = useManagerData();
 
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; message: string } | null>(
@@ -128,6 +129,7 @@ export default function ManagerSystemScreen() {
     <>
       <ScrollView
         className="flex-1 bg-surface-muted"
+        style={glassCanvasStyle}
         contentContainerStyle={{ padding: 20, paddingBottom: FLOATING_NAV_CLEARANCE, gap: 18 }}
         refreshControl={
           <RefreshControl
@@ -277,95 +279,88 @@ export default function ManagerSystemScreen() {
       </ScrollView>
 
       {/* Edit Document Type Modal */}
-      <Modal
+      <GlassModal
         visible={Boolean(editingDoc)}
-        transparent
-        animationType="fade"
         onRequestClose={() => {
           if (!savingDoc) setEditingDoc(null);
         }}
+        maxWidth={448}
+        padding={20}
       >
-        <View
-          style={themeVars}
-          className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
-        >
-          <View className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-xl">
-            <View className="mb-4 flex-row items-center justify-between">
-              <View className="flex-1 gap-0.5 pr-2">
-                <Text className="text-base font-bold text-ink">Edit Document Configuration</Text>
-                <Text className="text-xs text-ink-muted" numberOfLines={1}>
-                  {editingDoc?.name}
-                </Text>
-              </View>
-              <Pressable
-                onPress={() => {
-                  if (!savingDoc) setEditingDoc(null);
-                }}
-                hitSlop={8}
-              >
-                <MaterialIcons name="close" size={20} color={colors.inkMuted} />
-              </Pressable>
-            </View>
+        <View className="mb-4 flex-row items-center justify-between">
+          <View className="flex-1 gap-0.5 pr-2">
+            <Text className="text-base font-bold text-ink">Edit Document Configuration</Text>
+            <Text className="text-xs text-ink-muted" numberOfLines={1}>
+              {editingDoc?.name}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              if (!savingDoc) setEditingDoc(null);
+            }}
+            hitSlop={8}
+          >
+            <MaterialIcons name="close" size={20} color={colors.inkMuted} />
+          </Pressable>
+        </View>
 
-            <View className="gap-4">
-              <View className="gap-1.5">
-                <Text className="text-xs font-semibold text-ink">Fee (PHP, 0 = Free)</Text>
-                <TextInput
-                  value={draftFee}
-                  onChangeText={setDraftFee}
-                  keyboardType="decimal-pad"
-                  editable={!savingDoc}
-                  className="rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5 text-sm font-semibold text-ink"
-                />
-              </View>
+        <View className="gap-4">
+          <View className="gap-1.5">
+            <Text className="text-xs font-semibold text-ink">Fee (PHP, 0 = Free)</Text>
+            <TextInput
+              value={draftFee}
+              onChangeText={setDraftFee}
+              keyboardType="decimal-pad"
+              editable={!savingDoc}
+              className="rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5 text-sm font-semibold text-ink"
+            />
+          </View>
 
-              <View className="gap-1.5">
-                <Text className="text-xs font-semibold text-ink">Description</Text>
-                <TextInput
-                  value={draftDescription}
-                  onChangeText={setDraftDescription}
-                  multiline
-                  numberOfLines={3}
-                  editable={!savingDoc}
-                  className="min-h-[84px] rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5 text-sm text-ink"
-                  textAlignVertical="top"
-                />
-              </View>
+          <View className="gap-1.5">
+            <Text className="text-xs font-semibold text-ink">Description</Text>
+            <TextInput
+              value={draftDescription}
+              onChangeText={setDraftDescription}
+              multiline
+              numberOfLines={3}
+              editable={!savingDoc}
+              className="min-h-[84px] rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5 text-sm text-ink"
+              textAlignVertical="top"
+            />
+          </View>
 
-              <Pressable
-                onPress={() => setDraftActive((prev) => !prev)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: draftActive }}
-                className="flex-row items-center justify-between rounded-xl border border-border bg-surface-muted px-3.5 py-3"
-              >
-                <Text className="text-sm font-semibold text-ink">Available to Residents</Text>
-                <MaterialIcons
-                  name={draftActive ? 'check-circle' : 'cancel'}
-                  size={20}
-                  color={draftActive ? colors.success : colors.inkSubtle}
-                />
-              </Pressable>
+          <Pressable
+            onPress={() => setDraftActive((prev) => !prev)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: draftActive }}
+            className="flex-row items-center justify-between rounded-xl border border-border bg-surface-muted px-3.5 py-3"
+          >
+            <Text className="text-sm font-semibold text-ink">Available to Residents</Text>
+            <MaterialIcons
+              name={draftActive ? 'check-circle' : 'cancel'}
+              size={20}
+              color={draftActive ? colors.success : colors.inkSubtle}
+            />
+          </Pressable>
 
-              <View className="flex-row justify-end gap-2.5">
-                <Button
-                  label="Cancel"
-                  variant="outline"
-                  size="sm"
-                  disabled={savingDoc}
-                  onPress={() => setEditingDoc(null)}
-                />
-                <Button
-                  label="Save"
-                  variant="primary"
-                  size="sm"
-                  loading={savingDoc}
-                  onPress={() => void handleSaveDoc()}
-                />
-              </View>
-            </View>
+          <View className="flex-row justify-end gap-2.5">
+            <Button
+              label="Cancel"
+              variant="outline"
+              size="sm"
+              disabled={savingDoc}
+              onPress={() => setEditingDoc(null)}
+            />
+            <Button
+              label="Save"
+              variant="primary"
+              size="sm"
+              loading={savingDoc}
+              onPress={() => void handleSaveDoc()}
+            />
           </View>
         </View>
-      </Modal>
+      </GlassModal>
     </>
   );
 }

@@ -46,7 +46,7 @@ export function TextField({
   editable = true,
   required = false,
 }: TextFieldProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const [isHidden, setIsHidden] = useState(secureTextEntry);
   const [isFocused, setIsFocused] = useState(false);
 
@@ -55,6 +55,14 @@ export function TextField({
     : isFocused
       ? 'border-primary'
       : 'border-border-strong';
+
+  const inputBg = editable
+    ? isDark
+      ? 'rgba(15, 23, 42, 0.48)'
+      : 'rgba(255, 255, 255, 0.68)'
+    : isDark
+      ? 'rgba(15, 23, 42, 0.28)'
+      : 'rgba(241, 245, 249, 0.65)';
 
   return (
     <View className="gap-1.5">
@@ -71,8 +79,9 @@ export function TextField({
       </View>
 
       <View
-        className={`flex-row items-center rounded-lg border bg-surface px-3.5 ${borderClass} ${
-          editable ? '' : 'bg-surface-muted opacity-80'
+        style={{ backgroundColor: inputBg }}
+        className={`flex-row items-center rounded-xl border px-3.5 ${borderClass} ${
+          editable ? '' : 'opacity-80'
         }`}
       >
         <TextInput

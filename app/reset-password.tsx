@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
+import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import { SettingsButton } from '@/components/SettingsModal';
 import { Banner } from '@/components/StateView';
 import { useAuth } from '@/contexts/AuthContext';
@@ -42,6 +43,7 @@ export default function ResetPasswordScreen() {
   }>();
   const { markPasswordRecovery, clearPasswordRecovery, signOut } = useAuth();
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
 
   const [stage, setStage] = useState<RecoveryStage>('verifying');
   const [stageError, setStageError] = useState<string | null>(null);
@@ -129,7 +131,8 @@ export default function ResetPasswordScreen() {
 
   return (
     <KeyboardAvoidingView
-      className="flex-1 bg-surface"
+      className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView

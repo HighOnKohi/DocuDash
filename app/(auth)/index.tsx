@@ -4,7 +4,6 @@ import { useCallback, useState, type ComponentProps } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -17,11 +16,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import logoSource from '@/assets/images/logo.png';
 import { BotProtectionField } from '@/components/BotProtectionField';
 import { DesktopAuthShell } from '@/components/DesktopAuthShell';
-import { GlassSurface } from '@/components/GlassSurface';
+import {
+  GlassGroup,
+  GlassModal,
+  GlassSurface,
+  useGlassCanvasStyle,
+} from '@/components/GlassSurface';
 import {
   GoogleWebSignInButton,
   isWebGoogleGisConfigured,
 } from '@/components/GoogleWebSignInButton';
+import { FadeSlideIn, ScalePressable } from '@/components/MotionPrimitives';
 import { PrivacyPolicyModal } from '@/components/PrivacyPolicyModal';
 import { SettingsButton } from '@/components/SettingsModal';
 import { SocialAuthButtons } from '@/components/SocialAuthButtons';
@@ -51,7 +56,8 @@ export default function WelcomeScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= DESKTOP_BREAKPOINT;
   const { configError, signInWithOAuth, signInWithGoogleIdToken } = useAuth();
-  const { colors, themeVars } = useTheme();
+  const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const [privacyVisible, setPrivacyVisible] = useState(false);
   const [termsVisible, setTermsVisible] = useState(false);
 
@@ -127,25 +133,25 @@ export default function WelcomeScreen() {
 
   const ctaZone = (
     <View className="gap-3 pt-4">
-      <Pressable
+      <ScalePressable
         onPress={() => router.push('/(auth)/login')}
+        pressedScale={0.97}
         accessibilityRole="button"
         accessibilityLabel="Sign In"
         className="min-h-[54px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
-        style={({ pressed }) => (pressed ? { opacity: 0.9 } : undefined)}
       >
         <Text className="text-base font-bold text-white">Sign In</Text>
-      </Pressable>
+      </ScalePressable>
 
-      <Pressable
+      <ScalePressable
         onPress={() => router.push('/(auth)/register')}
+        pressedScale={0.97}
         accessibilityRole="button"
         accessibilityLabel="Create Resident Account"
         className="min-h-[54px] w-full flex-row items-center justify-center rounded-full border border-border-strong bg-surface-input px-6"
-        style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
       >
         <Text className="text-base font-semibold text-ink">Create Resident Account</Text>
-      </Pressable>
+      </ScalePressable>
 
       <View className="flex-row items-center gap-3 py-0.5">
         <View className="h-[1px] flex-1 bg-border" />
@@ -230,7 +236,8 @@ export default function WelcomeScreen() {
         </DesktopAuthShell>
       ) : (
         <ScrollView
-          className="flex-1 bg-surface"
+          className="flex-1 bg-surface-muted"
+          style={glassCanvasStyle}
           contentContainerStyle={{
             flexGrow: 1,
             paddingTop: insets.top + 14,
@@ -246,39 +253,46 @@ export default function WelcomeScreen() {
 
             {/* Centered hero */}
             <View className="my-auto items-center gap-6 py-8">
-              <Image
-                source={logoSource}
-                resizeMode="contain"
-                style={{ width: 80, height: 80, borderRadius: 20 }}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
+              <FadeSlideIn delay={40} duration={340} className="items-center gap-6">
+                <Image
+                  source={logoSource}
+                  resizeMode="contain"
+                  style={{ width: 80, height: 80, borderRadius: 20 }}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                />
 
-              <View className="items-center gap-2">
-                <Text className="text-center text-3xl font-extrabold tracking-tight text-ink">
-                  DocuDash
-                </Text>
-                <Text className="max-w-xs text-center text-base leading-6 text-ink-muted">
-                  Barangay documents, without the long queue.
-                </Text>
-              </View>
+                <View className="items-center gap-2">
+                  <Text className="text-center text-3xl font-extrabold tracking-tight text-ink">
+                    DocuDash
+                  </Text>
+                  <Text className="max-w-xs text-center text-base leading-6 text-ink-muted">
+                    Barangay documents, without the long queue.
+                  </Text>
+                </View>
+              </FadeSlideIn>
 
-              <View className="flex-row flex-wrap items-center justify-center gap-2">
-                {HIGHLIGHTS.map((item) => (
-                  <GlassSurface key={item.label} intensity="subtle" borderRadius={9999}>
-                    <View className="flex-row items-center gap-1.5 px-3.5 py-2">
-                      <MaterialIcons
-                        name={item.icon}
-                        size={16}
-                        color={colors.primary}
-                        accessibilityElementsHidden
-                        importantForAccessibility="no"
-                      />
-                      <Text className="text-xs font-semibold text-ink">{item.label}</Text>
-                    </View>
-                  </GlassSurface>
-                ))}
-              </View>
+              <FadeSlideIn delay={120} duration={320}>
+                <GlassGroup
+                  spacing={10}
+                  className="flex-row flex-wrap items-center justify-center gap-2"
+                >
+                  {HIGHLIGHTS.map((item) => (
+                    <GlassSurface key={item.label} intensity="subtle" interactive borderRadius={9999}>
+                      <View className="flex-row items-center gap-1.5 px-3.5 py-2">
+                        <MaterialIcons
+                          name={item.icon}
+                          size={16}
+                          color={colors.primary}
+                          accessibilityElementsHidden
+                          importantForAccessibility="no"
+                        />
+                        <Text className="text-xs font-semibold text-ink">{item.label}</Text>
+                      </View>
+                    </GlassSurface>
+                  ))}
+                </GlassGroup>
+              </FadeSlideIn>
 
               {configError ? (
                 <View className="w-full">
@@ -288,7 +302,9 @@ export default function WelcomeScreen() {
             </View>
 
             {/* Bottom-anchored CTA zone */}
-            {ctaZone}
+            <FadeSlideIn delay={180} duration={340}>
+              {ctaZone}
+            </FadeSlideIn>
           </View>
         </ScrollView>
       )}
@@ -297,80 +313,73 @@ export default function WelcomeScreen() {
       <TermsModal visible={termsVisible} onClose={() => setTermsVisible(false)} />
 
       {/* Human verification gate before launching Google OAuth from Welcome */}
-      <Modal
+      <GlassModal
         visible={googleModalVisible}
-        transparent
-        animationType="fade"
         onRequestClose={handleCloseGoogleModal}
+        maxWidth={448}
+        padding={20}
       >
-        <View
-          style={themeVars}
-          className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
-        >
-          <View className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-xl">
-            <View className="mb-3 flex-row items-start justify-between gap-2">
-              <View className="flex-1 gap-0.5">
-                <Text className="text-lg font-bold text-ink">Continue with Google</Text>
-                <Text className="text-xs leading-4 text-ink-muted">
-                  Complete human verification first to sign in or register with Google.
-                </Text>
-              </View>
-              <Pressable
-                onPress={handleCloseGoogleModal}
-                disabled={oauthLoadingProvider !== null}
-                accessibilityRole="button"
-                accessibilityLabel="Close Google verification"
-                hitSlop={8}
-                className="rounded-full p-1"
-              >
-                <MaterialIcons name="close" size={20} color={colors.inkMuted} />
-              </Pressable>
-            </View>
-
-            <View className="gap-3.5">
-              {oauthError ? <Banner tone="error" message={oauthError} /> : null}
-
-              <BotProtectionField
-                key={botResetKey}
-                disabled={Boolean(configError) || oauthLoadingProvider !== null}
-                verifiedToken={botVerification?.verifiedToken ?? null}
-                expiresAt={botVerification?.expiresAt ?? null}
-                onVerified={(verified) => {
-                  if (useWebGis) {
-                    setOauthError(null);
-                    setBotVerification(verified);
-                    return;
-                  }
-                  void handleStartGoogleOAuth(verified);
-                }}
-                onReset={handleResetBotCheck}
-              />
-
-              {useWebGis && botVerification && oauthLoadingProvider !== 'google' ? (
-                <GoogleWebSignInButton
-                  mode="signin"
-                  autoPrompt
-                  onCredential={(idToken, nonce) => void handleGoogleIdToken(idToken, nonce)}
-                  onError={(message) => setOauthError(message)}
-                  onUnavailable={() => {
-                    setWebGisFallback(true);
-                    void handleStartGoogleOAuth(botVerification);
-                  }}
-                />
-              ) : null}
-
-              {oauthLoadingProvider === 'google' ? (
-                <View className="flex-row items-center justify-center gap-2 rounded-xl bg-surface-input px-4 py-3">
-                  <ActivityIndicator size="small" color={colors.primary} />
-                  <Text className="text-sm font-semibold text-ink">
-                    Opening Google Sign-In...
-                  </Text>
-                </View>
-              ) : null}
-            </View>
+        <View className="mb-3 flex-row items-start justify-between gap-2">
+          <View className="flex-1 gap-0.5">
+            <Text className="text-lg font-bold text-ink">Continue with Google</Text>
+            <Text className="text-xs leading-4 text-ink-muted">
+              Complete human verification first to sign in or register with Google.
+            </Text>
           </View>
+          <Pressable
+            onPress={handleCloseGoogleModal}
+            disabled={oauthLoadingProvider !== null}
+            accessibilityRole="button"
+            accessibilityLabel="Close Google verification"
+            hitSlop={8}
+            className="rounded-full p-1"
+          >
+            <MaterialIcons name="close" size={20} color={colors.inkMuted} />
+          </Pressable>
         </View>
-      </Modal>
+
+        <View className="gap-3.5">
+          {oauthError ? <Banner tone="error" message={oauthError} /> : null}
+
+          <BotProtectionField
+            key={botResetKey}
+            disabled={Boolean(configError) || oauthLoadingProvider !== null}
+            verifiedToken={botVerification?.verifiedToken ?? null}
+            expiresAt={botVerification?.expiresAt ?? null}
+            onVerified={(verified) => {
+              if (useWebGis) {
+                setOauthError(null);
+                setBotVerification(verified);
+                return;
+              }
+              void handleStartGoogleOAuth(verified);
+            }}
+            onReset={handleResetBotCheck}
+          />
+
+          {useWebGis && botVerification && oauthLoadingProvider !== 'google' ? (
+            <GoogleWebSignInButton
+              mode="signin"
+              autoPrompt
+              onCredential={(idToken, nonce) => void handleGoogleIdToken(idToken, nonce)}
+              onError={(message) => setOauthError(message)}
+              onUnavailable={() => {
+                setWebGisFallback(true);
+                void handleStartGoogleOAuth(botVerification);
+              }}
+            />
+          ) : null}
+
+          {oauthLoadingProvider === 'google' ? (
+            <View className="flex-row items-center justify-center gap-2 rounded-xl bg-surface-input px-4 py-3">
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text className="text-sm font-semibold text-ink">
+                Opening Google Sign-In...
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </GlassModal>
     </>
   );
 }

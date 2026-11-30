@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { useNotifications } from '@/contexts/NotificationContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -14,6 +14,7 @@ import {
 } from '@/services/permissionService';
 
 import { Button } from './Button';
+import { GlassModal } from './GlassSurface';
 
 export interface PermissionsPromptModalProps {
   visible: boolean;
@@ -69,7 +70,7 @@ export function PermissionsPromptModal({
   showDismissForever = false,
   onDismissForever,
 }: PermissionsPromptModalProps) {
-  const { colors, themeVars } = useTheme();
+  const { colors } = useTheme();
   const { enableNotifications, refreshPermissionStatus } = useNotifications();
 
   const [notifDetail, setNotifDetail] = useState<DevicePermissionDetail>({
@@ -170,13 +171,8 @@ export function PermissionsPromptModal({
   const allGranted = notifGranted && cameraGranted;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View
-        style={themeVars}
-        className="flex-1 items-center justify-center bg-black/65 px-4 py-6"
-      >
-        <View className="max-h-[88%] w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface shadow-xl">
-          <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
+    <GlassModal visible={visible} onRequestClose={onClose} maxWidth={448} maxHeight="88%">
+      <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
             <View className="flex-row items-center gap-2.5">
               <View className="h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
                 <MaterialIcons name="verified-user" size={20} color={colors.primary} />
@@ -363,7 +359,7 @@ export function PermissionsPromptModal({
             </View>
           </ScrollView>
 
-          <View className="flex-row flex-wrap items-center justify-end gap-2.5 border-t border-border bg-surface-muted px-5 py-3.5">
+          <View className="flex-row flex-wrap items-center justify-end gap-2.5 border-t border-border px-5 py-3.5">
             {showDismissForever && onDismissForever && !allGranted ? (
               <Button
                 label="Don't Ask Again"
@@ -379,8 +375,6 @@ export function PermissionsPromptModal({
               onPress={onClose}
             />
           </View>
-        </View>
-      </View>
-    </Modal>
+    </GlassModal>
   );
 }

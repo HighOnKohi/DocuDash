@@ -11,6 +11,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
+import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 
 import { BrandMark } from '@/components/BrandMark';
 import { InAppNotificationBanner } from '@/components/InAppNotificationBanner';
@@ -157,6 +158,7 @@ function RootNavigator() {
     <Stack
       screenOptions={{
         headerShown: false,
+        animation: 'fade_from_bottom',
         contentStyle: { backgroundColor: colors.surfaceMuted },
       }}
     >
@@ -253,6 +255,7 @@ function RootThemedShell() {
 export default function RootLayout() {
   return (
     <AppThemeProvider>
+      <ReducedMotionConfig mode={ReduceMotion.System} />
       <RootThemedShell />
     </AppThemeProvider>
   );

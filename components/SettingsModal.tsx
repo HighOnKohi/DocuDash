@@ -1,16 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
-import {
-  Linking,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  type ViewStyle,
-} from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { ThemePreference } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -21,7 +12,8 @@ import { getPermissionEnableSteps } from '@/services/permissionService';
 
 import { Button } from './Button';
 import { ChangePasswordModal } from './ChangePasswordModal';
-import { GlassSurface } from './GlassSurface';
+import { GlassModal, GlassSurface } from './GlassSurface';
+import { ScalePressable } from './MotionPrimitives';
 import { PermissionsPromptModal } from './PermissionsPromptModal';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 import { TermsModal } from './TermsModal';
@@ -50,7 +42,7 @@ export interface SettingsModalProps {
  */
 export function SettingsModal({ visible, onClose }: SettingsModalProps) {
   const { user, isAuthenticated } = useAuth();
-  const { preference, setPreference, colors, themeVars } = useTheme();
+  const { preference, setPreference, colors } = useTheme();
   const {
     isSupported,
     webNotificationsSupported,
@@ -83,25 +75,8 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
 
   return (
     <>
-      <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-        <View
-          style={[
-            themeVars,
-            Platform.OS === 'web'
-              ? ({
-                  backdropFilter: 'blur(8px)',
-                  WebkitBackdropFilter: 'blur(8px)',
-                } as Record<string, unknown> as ViewStyle)
-              : null,
-          ]}
-          className="flex-1 items-center justify-center bg-black/55 px-4 py-6"
-        >
-          <GlassSurface
-            intensity="prominent"
-            borderRadius={20}
-            style={{ maxHeight: '88%', width: '100%', maxWidth: 448 }}
-          >
-            <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
+      <GlassModal visible={visible} onRequestClose={onClose} maxWidth={448} maxHeight="88%">
+        <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
               <View className="flex-row items-center gap-2.5">
                 <View className="h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
                   <MaterialIcons name="tune" size={20} color={colors.primary} />
@@ -482,9 +457,7 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                 </View>
               </View>
             </ScrollView>
-          </GlassSurface>
-        </View>
-      </Modal>
+      </GlassModal>
 
       <PermissionsPromptModal
         visible={permissionsVisible}
@@ -519,26 +492,38 @@ export function SettingsButton({ compact = false, fullWidth = false }: SettingsB
 
   return (
     <>
-      <Pressable
+      <ScalePressable
         onPress={() => setOpen(true)}
+        pressedScale={0.96}
+        containerStyle={fullWidth ? { width: '100%' } : undefined}
         accessibilityRole="button"
         accessibilityLabel="Open settings"
-        className={`flex-row items-center justify-center gap-1.5 rounded-full border border-border bg-surface-muted ${
-          compact ? 'px-3 py-1.5' : 'px-3.5 py-2'
-        } ${fullWidth ? 'w-full rounded-lg' : 'self-start'}`}
-        style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+        className={fullWidth ? 'w-full' : undefined}
       >
-        <MaterialIcons
-          name={isDark ? 'dark-mode' : 'tune'}
-          size={compact ? 16 : 18}
-          color={colors.ink}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
-        <Text className={`${compact ? 'text-xs' : 'text-sm'} font-semibold text-ink`}>
-          Settings
-        </Text>
-      </Pressable>
+        <GlassSurface
+          intensity="subtle"
+          interactive
+          borderRadius={fullWidth ? 12 : 9999}
+          style={fullWidth ? { width: '100%' } : undefined}
+        >
+          <View
+            className={`flex-row items-center justify-center gap-1.5 ${
+              compact ? 'px-3 py-1.5' : 'px-3.5 py-2'
+            } ${fullWidth ? 'w-full' : ''}`}
+          >
+            <MaterialIcons
+              name={isDark ? 'dark-mode' : 'tune'}
+              size={compact ? 16 : 18}
+              color={colors.ink}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+            />
+            <Text className={`${compact ? 'text-xs' : 'text-sm'} font-semibold text-ink`}>
+              Settings
+            </Text>
+          </View>
+        </GlassSurface>
+      </ScalePressable>
 
       <SettingsModal visible={open} onClose={() => setOpen(false)} />
     </>

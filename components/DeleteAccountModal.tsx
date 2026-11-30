@@ -1,11 +1,12 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState } from 'react';
-import { Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { toServiceError } from '@/services/supabase';
 
 import { Button } from './Button';
+import { GlassModal } from './GlassSurface';
 import { Banner } from './StateView';
 
 export interface DeleteAccountModalProps {
@@ -30,7 +31,7 @@ export function DeleteAccountModal({
   onClose,
   onConfirmDelete,
 }: DeleteAccountModalProps) {
-  const { colors, themeVars } = useTheme();
+  const { colors, isDark } = useTheme();
   const [confirmationText, setConfirmationText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -62,13 +63,13 @@ export function DeleteAccountModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View
-        style={themeVars}
-        className="flex-1 items-center justify-center bg-black/65 px-4 py-6"
-      >
-        <View className="w-full max-w-md overflow-hidden rounded-2xl border border-red-200 bg-surface shadow-xl dark:border-red-900">
-          <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
+    <GlassModal
+      visible={visible}
+      onRequestClose={handleClose}
+      maxWidth={448}
+      borderColor={isDark ? 'rgba(248, 113, 113, 0.35)' : 'rgba(254, 202, 202, 0.9)'}
+    >
+      <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
             <View className="flex-row items-center gap-2.5">
               <View className="h-9 w-9 items-center justify-center rounded-lg bg-red-50 dark:bg-red-950/60">
                 <MaterialIcons name="delete-forever" size={20} color={colors.danger} />
@@ -153,8 +154,6 @@ export function DeleteAccountModal({
               />
             </View>
           </View>
-        </View>
-      </View>
-    </Modal>
+    </GlassModal>
   );
 }

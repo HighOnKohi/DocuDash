@@ -1,9 +1,17 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { Keyboard, Platform, Pressable, Text, View } from 'react-native';
+import Animated, {
+  FadeInUp,
+  FadeOutDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassSurface } from '@/components/GlassSurface';
+import { SPRING_FLUID, SPRING_SNAPPY } from '@/components/MotionPrimitives';
 import { useTheme } from '@/contexts/ThemeContext';
 
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
@@ -29,14 +37,103 @@ export interface FloatingPillNavBarProps {
   maxWidth?: number;
 }
 
+interface FloatingPillTabItemProps {
+  item: FloatingPillNavItem;
+  showStaticPill: boolean;
+  primaryColor: string;
+  inactiveIconColor: string;
+  isDark: boolean;
+}
+
+function FloatingPillTabItem({
+  item,
+  showStaticPill,
+  primaryColor,
+  inactiveIconColor,
+  isDark,
+}: FloatingPillTabItemProps) {
+  const [isPressed, setIsPressed] = useState(false);
+  const pressScale = useSharedValue(1);
+  const iconScale = useSharedValue(item.active ? 1.06 : 1);
+
+  useEffect(() => {
+    pressScale.value = withSpring(isPressed ? 0.94 : 1, SPRING_SNAPPY);
+  }, [isPressed, pressScale]);
+
+  useEffect(() => {
+    iconScale.value = withSpring(item.active ? 1.06 : 1, SPRING_SNAPPY);
+  }, [item.active, iconScale]);
+
+  const itemAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pressScale.value }],
+  }));
+
+  const iconAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: iconScale.value }],
+  }));
+
+  return (
+    <Animated.View style={[{ flex: 1, zIndex: 1 }, itemAnimatedStyle]}>
+      <Pressable
+        onPress={item.onPress}
+        onLongPress={item.onLongPress}
+        onPressIn={() => setIsPressed(true)}
+        onPressOut={() => setIsPressed(false)}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: item.active }}
+        accessibilityLabel={item.accessibilityLabel ?? item.label}
+        className="min-h-[50px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5"
+        style={({ pressed }) => [
+          showStaticPill && item.active ? { backgroundColor: primaryColor } : null,
+          !item.active && pressed
+            ? {
+                backgroundColor: isDark
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'rgba(15, 23, 42, 0.06)',
+              }
+            : null,
+        ]}
+      >
+        <Animated.View style={iconAnimatedStyle}>
+          <MaterialIcons
+            name={item.icon}
+            size={20}
+            color={item.active ? '#FFFFFF' : inactiveIconColor}
+          />
+        </Animated.View>
+        <Text
+          numberOfLines={1}
+          className={`text-[11px] leading-tight ${
+            item.active ? 'font-bold text-white' : 'font-semibold text-ink-muted'
+          }`}
+        >
+          {item.label}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 /**
- * Floating frosted-glass pill navigation bar anchored above the bottom safe area.
- * Automatically hides while the native soft keyboard is open so form inputs stay unobstructed.
+ * Floating Liquid Glass pill navigation bar anchored above the bottom safe area
+ * with a fluid spring-sliding active pill indicator.
  */
 export function FloatingPillNavBar({ items, maxWidth = 430 }: FloatingPillNavBarProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [rowWidth, setRowWidth] = useState(0);
+
+  const activeIndex = Math.max(
+    0,
+    items.findIndex((item) => item.active)
+  );
+  const gapSize = 4;
+  const tabCount = items.length;
+  const tabWidth =
+    rowWidth > 0 && tabCount > 0 ? (rowWidth - gapSize * (tabCount - 1)) / tabCount : 0;
+
+  const indicatorX = useSharedValue(0);
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -55,9 +152,18 @@ export function FloatingPillNavBar({ items, maxWidth = 430 }: FloatingPillNavBar
     };
   }, []);
 
-  if (keyboardVisible || items.length === 0) {
-    return null;
-  }
+  useEffect(() => {
+    if (tabWidth > 0) {
+      indicatorX.value = withSpring(activeIndex * (tabWidth + gapSize), SPRING_FLUID);
+    }
+  }, [activeIndex, tabWidth, indicatorX]);
+
+  const indicatorAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.value }],
+  }));
+
+  const hasMeasured = tabWidth > 0;
+  const visible = !keyboardVisible && tabCount > 0;
 
   return (
     <View
@@ -71,57 +177,65 @@ export function FloatingPillNavBar({ items, maxWidth = 430 }: FloatingPillNavBar
         alignItems: 'center',
       }}
     >
-      <GlassSurface
-        intensity="prominent"
-        interactive
-        borderRadius={9999}
-        style={{
-          width: '100%',
-          maxWidth,
-          padding: 6,
-        }}
-      >
-        <View className="flex-row items-center gap-1">
-          {items.map((item) => (
-            <Pressable
-              key={item.key}
-              onPress={item.onPress}
-              onLongPress={item.onLongPress}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: item.active }}
-              accessibilityLabel={item.accessibilityLabel ?? item.label}
-              className={`min-h-[50px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5 ${
-                item.active ? 'bg-primary' : 'bg-transparent'
-              }`}
-              style={({ pressed }) =>
-                !item.active && pressed
-                  ? {
-                      backgroundColor: isDark
-                        ? 'rgba(255, 255, 255, 0.08)'
-                        : 'rgba(15, 23, 42, 0.06)',
-                    }
-                  : item.active && pressed
-                    ? { opacity: 0.92 }
-                    : undefined
-              }
+      {visible ? (
+        <Animated.View
+          entering={FadeInUp.duration(260).springify().damping(22).stiffness(240)}
+          exiting={FadeOutDown.duration(180)}
+          style={{ width: '100%', maxWidth }}
+        >
+          <GlassSurface
+            intensity="prominent"
+            interactive
+            borderRadius={9999}
+            style={{ width: '100%', padding: 6 }}
+          >
+            <View
+              onLayout={(event) => {
+                const nextWidth = event.nativeEvent.layout.width;
+                if (Math.abs(nextWidth - rowWidth) > 0.5) {
+                  setRowWidth(nextWidth);
+                }
+              }}
+              className="relative flex-row items-center"
+              style={{ gap: gapSize }}
             >
-              <MaterialIcons
-                name={item.icon}
-                size={20}
-                color={item.active ? '#FFFFFF' : colors.inkMuted}
-              />
-              <Text
-                numberOfLines={1}
-                className={`text-[11px] leading-tight ${
-                  item.active ? 'font-bold text-white' : 'font-semibold text-ink-muted'
-                }`}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </GlassSurface>
+              {hasMeasured ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    {
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: 0,
+                      width: tabWidth,
+                      borderRadius: 9999,
+                      backgroundColor: colors.primary,
+                      shadowColor: colors.primary,
+                      shadowOpacity: isDark ? 0.45 : 0.25,
+                      shadowRadius: 10,
+                      shadowOffset: { width: 0, height: 3 },
+                      elevation: 3,
+                    },
+                    indicatorAnimatedStyle,
+                  ]}
+                />
+              ) : null}
+
+              {items.map((item) => (
+                <FloatingPillTabItem
+                  key={item.key}
+                  item={item}
+                  showStaticPill={!hasMeasured}
+                  primaryColor={colors.primary}
+                  inactiveIconColor={colors.inkMuted}
+                  isDark={isDark}
+                />
+              ))}
+            </View>
+          </GlassSurface>
+        </Animated.View>
+      ) : null}
     </View>
   );
 }

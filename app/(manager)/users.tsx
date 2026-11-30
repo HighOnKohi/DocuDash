@@ -1,7 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,6 +12,7 @@ import {
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { GlassModal, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { formatDateTime } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -80,7 +80,8 @@ function RoleBadge({ role, isSelf }: { role: UserRole; isSelf: boolean }) {
 }
 
 export default function ManagerUsersScreen() {
-  const { colors, themeVars } = useTheme();
+  const { colors, isDark } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const { data, loading, refreshing, error, refresh } = useManagerData();
 
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
@@ -206,6 +207,7 @@ export default function ManagerUsersScreen() {
     <>
       <ScrollView
         className="flex-1 bg-surface-muted"
+        style={glassCanvasStyle}
         contentContainerStyle={{ padding: 20, paddingBottom: FLOATING_NAV_CLEARANCE, gap: 16 }}
         refreshControl={
           <RefreshControl
@@ -298,10 +300,8 @@ export default function ManagerUsersScreen() {
         ) : (
           <View className="gap-3">
             {filteredUsers.map((account) => (
-              <View
-                key={account.id}
-                className="gap-3 rounded-card border border-border bg-surface p-4"
-              >
+              <GlassSurface key={account.id} intensity="subtle" borderRadius={16}>
+                <View className="gap-3 p-4">
                 <View className="flex-row flex-wrap items-start justify-between gap-2">
                   <View className="min-w-[200px] flex-1 gap-1">
                     <View className="flex-row flex-wrap items-center gap-2">
@@ -381,53 +381,49 @@ export default function ManagerUsersScreen() {
                     </Text>
                   </Text>
                 </View>
-              </View>
+                </View>
+              </GlassSurface>
             ))}
           </View>
         )}
       </ScrollView>
 
       {/* Edit Role & Barangay Modal */}
-      <Modal
+      <GlassModal
         visible={Boolean(editingUser)}
-        transparent
-        animationType="fade"
         onRequestClose={() => {
           if (!savingEdit) setEditingUser(null);
         }}
+        maxWidth={512}
+        maxHeight="90%"
       >
-        <View
-          style={themeVars}
-          className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
-        >
-          <View className="max-h-[90%] w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-surface shadow-xl">
-            <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
-              <View className="flex-1 gap-0.5 pr-2">
-                <Text className="text-base font-bold text-ink">Manage Account Access</Text>
-                <Text className="text-xs text-ink-muted" numberOfLines={1}>
-                  {editingUser?.fullName} ({editingUser?.email ?? '—'})
-                </Text>
-              </View>
-              <Pressable
-                onPress={() => {
-                  if (!savingEdit) setEditingUser(null);
-                }}
-                hitSlop={8}
-                className="rounded-full p-1"
-              >
-                <MaterialIcons name="close" size={20} color={colors.inkMuted} />
-              </Pressable>
-            </View>
+        <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
+          <View className="flex-1 gap-0.5 pr-2">
+            <Text className="text-base font-bold text-ink">Manage Account Access</Text>
+            <Text className="text-xs text-ink-muted" numberOfLines={1}>
+              {editingUser?.fullName} ({editingUser?.email ?? '—'})
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              if (!savingEdit) setEditingUser(null);
+            }}
+            hitSlop={8}
+            className="rounded-full p-1"
+          >
+            <MaterialIcons name="close" size={20} color={colors.inkMuted} />
+          </Pressable>
+        </View>
 
-            <ScrollView showsVerticalScrollIndicator>
-              <View className="gap-5 p-5">
-                <View className="gap-2">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                    Account Role
-                  </Text>
-                  <View className="gap-2">
-                    {ASSIGNABLE_ROLES.map((item) => {
-                      const active = draftRole === item.value;
+        <ScrollView showsVerticalScrollIndicator>
+          <View className="gap-5 p-5">
+            <View className="gap-2">
+              <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+                Account Role
+              </Text>
+              <View className="gap-2">
+                {ASSIGNABLE_ROLES.map((item) => {
+                  const active = draftRole === item.value;
                       return (
                         <Pressable
                           key={item.value}
@@ -527,84 +523,76 @@ export default function ManagerUsersScreen() {
                 </View>
               </View>
             </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      </GlassModal>
 
       {/* Permanent Account Deletion Modal */}
-      <Modal
+      <GlassModal
         visible={Boolean(deletingUser)}
-        transparent
-        animationType="fade"
         onRequestClose={() => {
           if (!deletingBusy) setDeletingUser(null);
         }}
+        maxWidth={448}
+        padding={20}
+        borderColor={isDark ? 'rgba(248, 113, 113, 0.35)' : 'rgba(254, 202, 202, 0.9)'}
       >
-        <View
-          style={themeVars}
-          className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
-        >
-          <View className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-xl">
-            <View className="mb-3 flex-row items-center justify-between">
-              <Text className="text-lg font-bold text-red-700 dark:text-red-400">
-                Delete Account Permanently
-              </Text>
-              <Pressable
-                onPress={() => {
-                  if (!deletingBusy) setDeletingUser(null);
-                }}
-                hitSlop={8}
-              >
-                <MaterialIcons name="close" size={20} color={colors.inkMuted} />
-              </Pressable>
-            </View>
+        <View className="mb-3 flex-row items-center justify-between">
+          <Text className="text-lg font-bold text-red-700 dark:text-red-400">
+            Delete Account Permanently
+          </Text>
+          <Pressable
+            onPress={() => {
+              if (!deletingBusy) setDeletingUser(null);
+            }}
+            hitSlop={8}
+          >
+            <MaterialIcons name="close" size={20} color={colors.inkMuted} />
+          </Pressable>
+        </View>
 
-            <View className="gap-4">
-              <Text className="text-sm leading-5 text-ink-muted">
-                You are about to permanently remove{' '}
-                <Text className="font-bold text-ink">{deletingUser?.fullName}</Text> (
-                {deletingUser?.email ?? 'no email'}). All private uploaded requirement files and
-                account data will be purged under RA 10173 right-to-erasure rules, leaving only a
-                PII-free audit log.
-              </Text>
+        <View className="gap-4">
+          <Text className="text-sm leading-5 text-ink-muted">
+            You are about to permanently remove{' '}
+            <Text className="font-bold text-ink">{deletingUser?.fullName}</Text> (
+            {deletingUser?.email ?? 'no email'}). All private uploaded requirement files and
+            account data will be purged under RA 10173 right-to-erasure rules, leaving only a
+            PII-free audit log.
+          </Text>
 
-              <View className="gap-1.5">
-                <Text className="text-xs font-semibold text-ink">
-                  Type <Text className="font-extrabold">DELETE</Text> to confirm:
-                </Text>
-                <TextInput
-                  value={deleteConfirmText}
-                  onChangeText={setDeleteConfirmText}
-                  placeholder="DELETE"
-                  placeholderTextColor={colors.inkSubtle}
-                  autoCapitalize="characters"
-                  editable={!deletingBusy}
-                  className="rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5 text-sm font-bold text-ink"
-                />
-              </View>
+          <View className="gap-1.5">
+            <Text className="text-xs font-semibold text-ink">
+              Type <Text className="font-extrabold">DELETE</Text> to confirm:
+            </Text>
+            <TextInput
+              value={deleteConfirmText}
+              onChangeText={setDeleteConfirmText}
+              placeholder="DELETE"
+              placeholderTextColor={colors.inkSubtle}
+              autoCapitalize="characters"
+              editable={!deletingBusy}
+              className="rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5 text-sm font-bold text-ink"
+            />
+          </View>
 
-              <View className="flex-row justify-end gap-2.5">
-                <Button
-                  label="Cancel"
-                  variant="outline"
-                  size="sm"
-                  disabled={deletingBusy}
-                  onPress={() => setDeletingUser(null)}
-                />
-                <Button
-                  label="Delete Permanently"
-                  variant="danger"
-                  size="sm"
-                  icon="delete-outline"
-                  loading={deletingBusy}
-                  disabled={deleteConfirmText.trim() !== 'DELETE'}
-                  onPress={() => void handleConfirmDelete()}
-                />
-              </View>
-            </View>
+          <View className="flex-row justify-end gap-2.5">
+            <Button
+              label="Cancel"
+              variant="outline"
+              size="sm"
+              disabled={deletingBusy}
+              onPress={() => setDeletingUser(null)}
+            />
+            <Button
+              label="Delete Permanently"
+              variant="danger"
+              size="sm"
+              icon="delete-outline"
+              loading={deletingBusy}
+              disabled={deleteConfirmText.trim() !== 'DELETE'}
+              onPress={() => void handleConfirmDelete()}
+            />
           </View>
         </View>
-      </Modal>
+      </GlassModal>
     </>
   );
 }

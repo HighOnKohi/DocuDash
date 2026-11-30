@@ -15,6 +15,7 @@ import {
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StatusBadge } from '@/components/StatusBadge';
 import { TextField } from '@/components/TextField';
@@ -69,6 +70,7 @@ export default function AdminRequestReviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
 
   const [request, setRequest] = useState<RequestWithDetails | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
@@ -456,6 +458,7 @@ export default function AdminRequestReviewScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       contentContainerStyle={{ padding: 24, paddingBottom: 44 }}
       refreshControl={
         <RefreshControl

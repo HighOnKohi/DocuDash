@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
   Pressable,
   Text,
   TextInput,
@@ -11,6 +10,7 @@ import {
 } from 'react-native';
 
 import { Button } from '@/components/Button';
+import { GlassModal } from '@/components/GlassSurface';
 import { useTheme } from '@/contexts/ThemeContext';
 
 export interface SelectOption {
@@ -52,7 +52,7 @@ export function SelectField({
   emptyMessage = 'No matching locations found.',
   onRetry,
 }: SelectFieldProps) {
-  const { colors, themeVars } = useTheme();
+  const { colors, isDark } = useTheme();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -95,10 +95,22 @@ export function SelectField({
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ disabled: isTriggerDisabled, expanded: open }}
-        className={`flex-row items-center justify-between rounded-2xl border bg-surface-input px-4 py-3 ${
-          error ? 'border-red-600 dark:border-red-500' : open ? 'border-primary' : 'border-transparent'
+        className={`flex-row items-center justify-between rounded-2xl border px-4 py-3 ${
+          error ? 'border-red-600 dark:border-red-500' : open ? 'border-primary' : ''
         } ${isTriggerDisabled ? 'opacity-50' : ''}`}
-        style={({ pressed }) => (pressed && !isTriggerDisabled ? { opacity: 0.9 } : undefined)}
+        style={({ pressed }) => [
+          {
+            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.48)' : 'rgba(255, 255, 255, 0.68)',
+            ...(!error && !open
+              ? {
+                  borderColor: isDark
+                    ? 'rgba(148, 163, 184, 0.22)'
+                    : 'rgba(203, 213, 225, 0.8)',
+                }
+              : null),
+          },
+          pressed && !isTriggerDisabled ? { opacity: 0.9 } : undefined,
+        ]}
       >
         <View className="flex-1 pr-2">
           <Text className="text-xs font-semibold text-primary">{label}</Text>
@@ -125,110 +137,111 @@ export function SelectField({
         )}
       </Pressable>
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={handleClose}>
-        <View
-          style={themeVars}
-          className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
-        >
-          <View className="h-[75%] max-h-[600px] w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface shadow-xl">
-            {/* Modal Header */}
-            <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
-              <Text className="text-base font-bold text-ink">{label}</Text>
-              <Pressable
-                onPress={handleClose}
-                accessibilityRole="button"
-                accessibilityLabel={`Close ${label} selector`}
-                hitSlop={8}
-                className="rounded-full p-1"
-              >
-                <MaterialIcons name="close" size={20} color={colors.inkMuted} />
-              </Pressable>
-            </View>
-
-            {/* Search bar */}
-            <View className="border-b border-border px-4 py-3">
-              <View className="flex-row items-center gap-2 rounded-xl bg-surface-input px-3.5 py-2.5">
-                <MaterialIcons name="search" size={18} color={colors.inkSubtle} />
-                <TextInput
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder={searchPlaceholder}
-                  placeholderTextColor={colors.inkSubtle}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  className="min-h-[24px] flex-1 p-0 text-sm text-ink"
-                  accessibilityLabel={`Search ${label}`}
-                />
-                {query ? (
-                  <Pressable onPress={() => setQuery('')} hitSlop={8}>
-                    <MaterialIcons name="close" size={16} color={colors.inkSubtle} />
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-
-            {/* Body */}
-            {error ? (
-              <View className="flex-1 items-center justify-center gap-3 px-6 py-8">
-                <MaterialIcons name="cloud-off" size={32} color={colors.danger} />
-                <Text className="text-center text-sm text-ink-muted">{error}</Text>
-                {onRetry ? (
-                  <Button label="Retry" size="sm" variant="outline" onPress={onRetry} />
-                ) : null}
-              </View>
-            ) : loading ? (
-              <View className="flex-1 items-center justify-center gap-3 px-6 py-8">
-                <ActivityIndicator size="large" color={colors.primary} />
-                <Text className="text-sm text-ink-muted">Loading Philippine locations...</Text>
-              </View>
-            ) : (
-              <FlatList
-                data={filteredOptions}
-                keyExtractor={(item) => item.value}
-                keyboardShouldPersistTaps="handled"
-                initialNumToRender={20}
-                contentContainerStyle={
-                  filteredOptions.length === 0 ? { flexGrow: 1 } : { paddingVertical: 6 }
-                }
-                ListEmptyComponent={
-                  <View className="flex-1 items-center justify-center px-6 py-10">
-                    <Text className="text-center text-sm text-ink-muted">{emptyMessage}</Text>
-                  </View>
-                }
-                renderItem={({ item }) => {
-                  const selected = item.value === value;
-                  return (
-                    <Pressable
-                      onPress={() => handleSelect(item)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      className={`mx-2 my-0.5 flex-row items-center justify-between rounded-xl px-3.5 py-3 ${
-                        selected ? 'bg-primary-50' : 'bg-transparent'
-                      }`}
-                    >
-                      <View className="flex-1 pr-2">
-                        <Text
-                          className={`text-sm font-semibold ${
-                            selected ? 'text-primary' : 'text-ink'
-                          }`}
-                        >
-                          {item.label}
-                        </Text>
-                        {item.subtitle ? (
-                          <Text className="text-xs text-ink-subtle">{item.subtitle}</Text>
-                        ) : null}
-                      </View>
-                      {selected ? (
-                        <MaterialIcons name="check" size={18} color={colors.primary} />
-                      ) : null}
-                    </Pressable>
-                  );
-                }}
-              />
-            )}
+      <GlassModal
+        visible={open}
+        onRequestClose={handleClose}
+        maxWidth={448}
+        height="75%"
+        maxHeight={600}
+      >
+        <View className="flex-1">
+          {/* Modal Header */}
+          <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
+            <Text className="text-base font-bold text-ink">{label}</Text>
+            <Pressable
+              onPress={handleClose}
+              accessibilityRole="button"
+              accessibilityLabel={`Close ${label} selector`}
+              hitSlop={8}
+              className="rounded-full p-1"
+            >
+              <MaterialIcons name="close" size={20} color={colors.inkMuted} />
+            </Pressable>
           </View>
+
+          {/* Search bar */}
+          <View className="border-b border-border px-4 py-3">
+            <View className="flex-row items-center gap-2 rounded-xl bg-surface-input px-3.5 py-2.5">
+              <MaterialIcons name="search" size={18} color={colors.inkSubtle} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder={searchPlaceholder}
+                placeholderTextColor={colors.inkSubtle}
+                autoCapitalize="none"
+                autoCorrect={false}
+                className="min-h-[24px] flex-1 p-0 text-sm text-ink"
+                accessibilityLabel={`Search ${label}`}
+              />
+              {query ? (
+                <Pressable onPress={() => setQuery('')} hitSlop={8}>
+                  <MaterialIcons name="close" size={16} color={colors.inkSubtle} />
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Body */}
+          {error ? (
+            <View className="flex-1 items-center justify-center gap-3 px-6 py-8">
+              <MaterialIcons name="cloud-off" size={32} color={colors.danger} />
+              <Text className="text-center text-sm text-ink-muted">{error}</Text>
+              {onRetry ? (
+                <Button label="Retry" size="sm" variant="outline" onPress={onRetry} />
+              ) : null}
+            </View>
+          ) : loading ? (
+            <View className="flex-1 items-center justify-center gap-3 px-6 py-8">
+              <ActivityIndicator size="large" color={colors.primary} />
+              <Text className="text-sm text-ink-muted">Loading Philippine locations...</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={filteredOptions}
+              keyExtractor={(item) => item.value}
+              keyboardShouldPersistTaps="handled"
+              initialNumToRender={20}
+              contentContainerStyle={
+                filteredOptions.length === 0 ? { flexGrow: 1 } : { paddingVertical: 6 }
+              }
+              ListEmptyComponent={
+                <View className="flex-1 items-center justify-center px-6 py-10">
+                  <Text className="text-center text-sm text-ink-muted">{emptyMessage}</Text>
+                </View>
+              }
+              renderItem={({ item }) => {
+                const selected = item.value === value;
+                return (
+                  <Pressable
+                    onPress={() => handleSelect(item)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    className={`mx-2 my-0.5 flex-row items-center justify-between rounded-xl px-3.5 py-3 ${
+                      selected ? 'bg-primary-50' : 'bg-transparent'
+                    }`}
+                  >
+                    <View className="flex-1 pr-2">
+                      <Text
+                        className={`text-sm font-semibold ${
+                          selected ? 'text-primary' : 'text-ink'
+                        }`}
+                      >
+                        {item.label}
+                      </Text>
+                      {item.subtitle ? (
+                        <Text className="text-xs text-ink-subtle">{item.subtitle}</Text>
+                      ) : null}
+                    </View>
+                    {selected ? (
+                      <MaterialIcons name="check" size={18} color={colors.primary} />
+                    ) : null}
+                  </Pressable>
+                );
+              }}
+            />
+          )}
         </View>
-      </Modal>
+      </GlassModal>
     </>
   );
 }

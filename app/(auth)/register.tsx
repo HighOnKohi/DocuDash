@@ -18,7 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import logoSource from '@/assets/images/logo.png';
 import { BotProtectionField } from '@/components/BotProtectionField';
 import { DesktopAuthTopBar } from '@/components/DesktopAuthShell';
-import { GlassSurface } from '@/components/GlassSurface';
+import { GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
 import {
   INITIAL_PHILIPPINE_ADDRESS_VALUE,
   PhilippineAddressFields,
@@ -43,6 +43,7 @@ export default function RegisterScreen() {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const { signUp, signInWithOAuth, signInWithGoogleIdToken, configError } = useAuth();
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
 
   // Bot protection
   const [botVerification, setBotVerification] = useState<BotVerifyResponse | null>(null);
@@ -548,6 +549,7 @@ export default function RegisterScreen() {
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       {isDesktop ? (
@@ -618,7 +620,8 @@ export default function RegisterScreen() {
       ) : (
         <ScrollView
           ref={scrollRef}
-          className="flex-1 bg-surface"
+          className="flex-1 bg-surface-muted"
+          style={glassCanvasStyle}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             flexGrow: 1,

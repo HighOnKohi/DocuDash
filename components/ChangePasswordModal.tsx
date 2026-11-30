@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -12,6 +12,7 @@ import {
 import { toServiceError } from '@/services/supabase';
 
 import { Button } from './Button';
+import { GlassModal } from './GlassSurface';
 import { Banner } from './StateView';
 
 export interface ChangePasswordModalProps {
@@ -34,7 +35,7 @@ export function ChangePasswordModal({
   onSuccess,
 }: ChangePasswordModalProps) {
   const { user } = useAuth();
-  const { colors, themeVars } = useTheme();
+  const { colors } = useTheme();
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -127,13 +128,8 @@ export function ChangePasswordModal({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View
-        style={themeVars}
-        className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
-      >
-        <View className="max-h-[90%] w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface shadow-xl">
-          <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
+    <GlassModal visible={visible} onRequestClose={handleClose} maxWidth={448} maxHeight="90%">
+      <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
             <View className="flex-row items-center gap-2.5">
               <View className="h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
                 <MaterialIcons name="lock-reset" size={20} color={colors.primary} />
@@ -276,8 +272,6 @@ export function ChangePasswordModal({
               </View>
             </View>
           </ScrollView>
-        </View>
-      </View>
-    </Modal>
+    </GlassModal>
   );
 }

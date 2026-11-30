@@ -6,6 +6,7 @@ import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 're
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { formatDateTime } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -15,6 +16,7 @@ import { toServiceError } from '@/services/supabase';
 
 export default function ManagerBarangaysScreen() {
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const { data, loading, refreshing, error, refresh } = useManagerData();
 
   const [showAllRequests, setShowAllRequests] = useState(false);
@@ -120,6 +122,7 @@ export default function ManagerBarangaysScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       contentContainerStyle={{ padding: 20, paddingBottom: FLOATING_NAV_CLEARANCE, gap: 18 }}
       refreshControl={
         <RefreshControl

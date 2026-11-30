@@ -6,6 +6,8 @@ import { getStatusLabel } from '@/constants/format';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { RequestStatus } from '@/types/database';
 
+import { PulseDot } from './MotionPrimitives';
+
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
 interface StatusStyle {
@@ -62,19 +64,24 @@ export function StatusBadge({ status }: StatusBadgeProps) {
   };
 
   const style = statusStyles[status];
+  const showLiveDot = status === 'ready' || status === 'reviewing';
 
   return (
     <View
       className={`flex-row items-center gap-1.5 self-start rounded-full border px-2.5 py-1 ${style.bg} ${style.border}`}
       accessibilityLabel={`Status: ${getStatusLabel(status)}`}
     >
-      <MaterialIcons
-        name={style.icon}
-        size={14}
-        color={style.iconColor}
-        accessibilityElementsHidden
-        importantForAccessibility="no"
-      />
+      {showLiveDot ? (
+        <PulseDot size={6} color={style.iconColor} />
+      ) : (
+        <MaterialIcons
+          name={style.icon}
+          size={14}
+          color={style.iconColor}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+      )}
       <Text className={`text-xs font-semibold ${style.text}`}>{getStatusLabel(status)}</Text>
     </View>
   );

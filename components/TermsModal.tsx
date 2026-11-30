@@ -1,9 +1,10 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { useTheme } from '@/contexts/ThemeContext';
 
 import { Button } from './Button';
+import { GlassModal } from './GlassSurface';
 
 export interface TermsModalProps {
   visible: boolean;
@@ -49,16 +50,11 @@ export function TermsModal({
   onAccept,
   showAcceptButton = false,
 }: TermsModalProps) {
-  const { colors, themeVars } = useTheme();
+  const { colors } = useTheme();
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View
-        style={themeVars}
-        className="flex-1 items-center justify-center bg-black/60 px-4 py-6"
-      >
-        <View className="max-h-[85%] w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-surface shadow-xl">
-          <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
+    <GlassModal visible={visible} onRequestClose={onClose} maxWidth={512} maxHeight="85%">
+      <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
             <View className="flex-row items-center gap-2.5">
               <View className="h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
                 <MaterialIcons name="description" size={20} color={colors.primary} />
@@ -90,7 +86,7 @@ export function TermsModal({
             </View>
           </ScrollView>
 
-          <View className="flex-row flex-wrap items-center justify-end gap-2.5 border-t border-border bg-surface-muted px-5 py-3.5">
+          <View className="flex-row flex-wrap items-center justify-end gap-2.5 border-t border-border px-5 py-3.5">
             <Button label="Close" variant="outline" size="sm" onPress={onClose} />
             {showAcceptButton && onAccept ? (
               <Button
@@ -102,8 +98,6 @@ export function TermsModal({
               />
             ) : null}
           </View>
-        </View>
-      </View>
-    </Modal>
+    </GlassModal>
   );
 }

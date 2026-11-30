@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Linking,
-  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -21,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { GcashPaymentDetails } from '@/components/GcashPaymentDetails';
+import { GlassModal, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
 import { QrCodeMatrix } from '@/components/QrCodeMatrix';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -89,7 +89,8 @@ export default function RequestDetailScreen() {
   const isDesktop = width >= DESKTOP_BREAKPOINT;
   const { id, notice } = useLocalSearchParams<{ id: string; notice?: string }>();
   const { profile } = useAuth();
-  const { colors, themeVars } = useTheme();
+  const { colors, isDark } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
 
   const [request, setRequest] = useState<RequestWithDetails | null>(null);
   const [loading, setLoading] = useState(true);
@@ -520,7 +521,13 @@ export default function RequestDetailScreen() {
         ),
         qrPassCard:
           request.status === 'ready' && request.qr_token ? (
-              <View className="overflow-hidden rounded-card border border-primary-200 bg-surface">
+              <GlassSurface
+                intensity="prominent"
+                borderRadius={20}
+                style={{
+                  borderColor: isDark ? 'rgba(96, 165, 250, 0.42)' : 'rgba(1, 34, 127, 0.25)',
+                }}
+              >
                 <View className="flex-row items-center justify-between bg-primary px-5 py-4">
                   <View className="gap-0.5">
                     <Text className="text-base font-bold text-white">Official QR Pickup Pass</Text>
@@ -569,7 +576,7 @@ export default function RequestDetailScreen() {
                     </View>
                   </View>
                 </View>
-              </View>
+              </GlassSurface>
           ) : null,
         statusAndTimeline: (
           <>
@@ -1042,6 +1049,7 @@ export default function RequestDetailScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       contentContainerStyle={{
         paddingTop: insets.top + (isDesktop ? 24 : 16),
         paddingBottom: isDesktop ? 44 : insets.bottom + 36,
@@ -1125,74 +1133,69 @@ export default function RequestDetailScreen() {
           </>
         )}
       </View>
-      <Modal
+      <GlassModal
         visible={qrZoomVisible}
-        transparent
-        animationType="fade"
         onRequestClose={() => setQrZoomVisible(false)}
+        maxWidth={384}
+        padding={20}
       >
-        <View
-          style={themeVars}
-          className="flex-1 items-center justify-center bg-black/75 px-6"
-        >
-          <View className="w-full max-w-sm items-center gap-4 rounded-2xl border border-border bg-surface p-5">
-            <Text className="text-base font-bold text-ink">Barangay GCash QR Code</Text>
-            {getBarangayGcashQrUrl(request?.barangay?.gcash_qr_storage_path) ? (
-              <>
-                <Image
-                  source={{
-                    uri: getBarangayGcashQrUrl(request?.barangay?.gcash_qr_storage_path) ?? '',
-                  }}
-                  resizeMode="contain"
-                  style={{
-                    width: 280,
-                    height: 280,
-                    borderRadius: 12,
-                    backgroundColor: '#FFFFFF',
-                  }}
-                />
-                <Button
-                  label="Download GCash QR"
-                  icon="download"
-                  variant="outline"
-                  size="sm"
-                  loading={downloadingQr}
-                  onPress={() => {
-                    const storagePath = request?.barangay?.gcash_qr_storage_path;
-                    if (!storagePath) return;
-                    setDownloadingQr(true);
-                    void downloadBarangayGcashQr({
-                      storagePath,
-                      barangayName: request?.barangay?.name,
+        <View className="items-center gap-4">
+          <Text className="text-base font-bold text-ink">Barangay GCash QR Code</Text>
+          {getBarangayGcashQrUrl(request?.barangay?.gcash_qr_storage_path) ? (
+            <>
+              <Image
+                source={{
+                  uri: getBarangayGcashQrUrl(request?.barangay?.gcash_qr_storage_path) ?? '',
+                }}
+                resizeMode="contain"
+                style={{
+                  width: 280,
+                  height: 280,
+                  borderRadius: 12,
+                  backgroundColor: '#FFFFFF',
+                }}
+              />
+              <Button
+                label="Download GCash QR"
+                icon="download"
+                variant="outline"
+                size="sm"
+                loading={downloadingQr}
+                onPress={() => {
+                  const storagePath = request?.barangay?.gcash_qr_storage_path;
+                  if (!storagePath) return;
+                  setDownloadingQr(true);
+                  void downloadBarangayGcashQr({
+                    storagePath,
+                    barangayName: request?.barangay?.name,
+                  })
+                    .then(() => {
+                      setActionMessage({
+                        tone: 'success',
+                        text: 'GCash QR image download started.',
+                      });
                     })
-                      .then(() => {
-                        setActionMessage({
-                          tone: 'success',
-                          text: 'GCash QR image download started.',
-                        });
-                      })
-                      .catch((error) => {
-                        setActionMessage({
-                          tone: 'error',
-                          text: toServiceError(error, 'Unable to download GCash QR code.').message,
-                        });
-                      })
-                      .finally(() => setDownloadingQr(false));
-                  }}
-                  fullWidth
-                />
-              </>
-            ) : null}
-            <Button
-              label="Close"
-              variant="primary"
-              size="sm"
-              onPress={() => setQrZoomVisible(false)}
-              fullWidth
-            />
-          </View>
+                    .catch((error) => {
+                      setActionMessage({
+                        tone: 'error',
+                        text: toServiceError(error, 'Unable to download GCash QR code.').message,
+                      });
+                    })
+                    .finally(() => setDownloadingQr(false));
+                }}
+                fullWidth
+              />
+            </>
+          ) : null}
+          <Button
+            label="Close"
+            variant="primary"
+            size="sm"
+            onPress={() => setQrZoomVisible(false)}
+            fullWidth
+          />
         </View>
-      </Modal>
+      </GlassModal>
     </ScrollView>
   );
 }

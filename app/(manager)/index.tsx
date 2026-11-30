@@ -5,6 +5,7 @@ import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { GlassGroup, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { formatAuditAction, formatDateTime } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -21,26 +22,48 @@ function MetricTile({
   hint: string;
   tone?: 'default' | 'primary' | 'warning' | 'success';
 }) {
-  const toneClasses = {
-    default: 'border-border bg-surface',
-    primary: 'border-primary-200 bg-primary-50/60',
-    warning: 'border-amber-200 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/40',
-    success: 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-800 dark:bg-emerald-950/40',
+  const { isDark } = useTheme();
+  const toneStyle = {
+    default: { tint: undefined, borderColor: undefined },
+    primary: {
+      tint: isDark ? 'rgba(59, 106, 230, 0.16)' : 'rgba(238, 242, 255, 0.78)',
+      borderColor: isDark ? 'rgba(96, 165, 250, 0.36)' : 'rgba(1, 34, 127, 0.22)',
+    },
+    warning: {
+      tint: isDark ? 'rgba(120, 53, 15, 0.34)' : 'rgba(255, 251, 235, 0.82)',
+      borderColor: isDark ? 'rgba(251, 191, 36, 0.34)' : 'rgba(253, 230, 138, 0.88)',
+    },
+    success: {
+      tint: isDark ? 'rgba(6, 78, 59, 0.34)' : 'rgba(236, 253, 245, 0.82)',
+      borderColor: isDark ? 'rgba(52, 211, 153, 0.34)' : 'rgba(167, 243, 208, 0.88)',
+    },
   }[tone];
 
   return (
-    <View className={`min-w-[160px] flex-1 gap-1 rounded-card border p-4 ${toneClasses}`}>
-      <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-        {label}
-      </Text>
-      <Text className="text-2xl font-extrabold text-ink">{value}</Text>
-      <Text className="text-xs text-ink-muted">{hint}</Text>
-    </View>
+    <GlassSurface
+      intensity="subtle"
+      borderRadius={16}
+      tintColor={toneStyle.tint}
+      style={{
+        minWidth: 160,
+        flex: 1,
+        ...(toneStyle.borderColor ? { borderColor: toneStyle.borderColor } : null),
+      }}
+    >
+      <View className="gap-1 p-4">
+        <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+          {label}
+        </Text>
+        <Text className="text-2xl font-extrabold text-ink">{value}</Text>
+        <Text className="text-xs text-ink-muted">{hint}</Text>
+      </View>
+    </GlassSurface>
   );
 }
 
 export default function ManagerOverviewScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const { data, loading, refreshing, error, refresh } = useManagerData();
 
   if (loading && !data) {
@@ -54,6 +77,7 @@ export default function ManagerOverviewScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       contentContainerStyle={{ padding: 20, paddingBottom: FLOATING_NAV_CLEARANCE, gap: 16 }}
       refreshControl={
         <RefreshControl
@@ -89,31 +113,40 @@ export default function ManagerOverviewScreen() {
       ) : null}
 
       {/* RA 10173 Data Minimization Guarantee */}
-      <View className="flex-row items-start gap-3 rounded-card border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-800 dark:bg-emerald-950/40">
-        <MaterialIcons
-          name="verified-user"
-          size={22}
-          color={colors.success}
-          style={{ marginTop: 2 }}
-        />
-        <View className="flex-1 gap-1">
-          <Text className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
-            RA 10173 Privacy-by-Design Boundary Active
-          </Text>
-          <Text className="text-xs leading-5 text-emerald-800 dark:text-emerald-300">
-            In compliance with the Philippine Data Privacy Act of 2012, the App Manager interface
-            intentionally omits residential addresses, personal contact numbers, uploaded government
-            IDs, request purposes, QR pickup tokens, and resident GCash payment proofs. Only
-            account governance, barangay onboarding, document catalog settings, and aggregate
-            telemetry are accessible here.
-          </Text>
+      <GlassSurface
+        intensity="subtle"
+        borderRadius={16}
+        tintColor={isDark ? 'rgba(6, 78, 59, 0.34)' : 'rgba(236, 253, 245, 0.84)'}
+        style={{
+          borderColor: isDark ? 'rgba(52, 211, 153, 0.36)' : 'rgba(167, 243, 208, 0.9)',
+        }}
+      >
+        <View className="flex-row items-start gap-3 p-4">
+          <MaterialIcons
+            name="verified-user"
+            size={22}
+            color={colors.success}
+            style={{ marginTop: 2 }}
+          />
+          <View className="flex-1 gap-1">
+            <Text className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+              RA 10173 Privacy-by-Design Boundary Active
+            </Text>
+            <Text className="text-xs leading-5 text-emerald-800 dark:text-emerald-300">
+              In compliance with the Philippine Data Privacy Act of 2012, the App Manager interface
+              intentionally omits residential addresses, personal contact numbers, uploaded government
+              IDs, request purposes, QR pickup tokens, and resident GCash payment proofs. Only
+              account governance, barangay onboarding, document catalog settings, and aggregate
+              telemetry are accessible here.
+            </Text>
+          </View>
         </View>
-      </View>
+      </GlassSurface>
 
       {data ? (
         <>
           {/* Core Metrics */}
-          <View className="flex-row flex-wrap gap-3">
+          <GlassGroup spacing={12} className="flex-row flex-wrap gap-3">
             <MetricTile
               label="Total Accounts"
               value={data.metrics.totalUsers}
@@ -137,7 +170,7 @@ export default function ManagerOverviewScreen() {
               value={data.metrics.requestCounts.total}
               hint={`${data.metrics.requestCounts.pending + data.metrics.requestCounts.reviewing} in review · ${data.metrics.requestCounts.ready} ready · ${data.metrics.requestCounts.completed} released`}
             />
-          </View>
+          </GlassGroup>
 
           {/* Quick Actions */}
           <Card

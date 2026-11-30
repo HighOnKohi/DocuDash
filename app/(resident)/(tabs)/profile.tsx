@@ -17,6 +17,7 @@ import { Card } from '@/components/Card';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
 import { DeleteAccountModal } from '@/components/DeleteAccountModal';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import { PermissionsPromptModal } from '@/components/PermissionsPromptModal';
 import {
   PhilippineBarangayPicker,
@@ -64,6 +65,7 @@ export default function ResidentProfileScreen() {
     sendTestAlert,
   } = useNotifications();
   const { preference, setPreference, colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
 
   const [fullNameDraft, setFullNameDraft] = useState<string | null>(null);
   const [contactNumberDraft, setContactNumberDraft] = useState<string | null>(null);
@@ -686,6 +688,7 @@ export default function ResidentProfileScreen() {
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView

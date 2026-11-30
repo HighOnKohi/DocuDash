@@ -1,13 +1,14 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { RefreshControl, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/BrandMark';
 import { Button } from '@/components/Button';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
-import { GlassSurface } from '@/components/GlassSurface';
+import { GlassGroup, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
+import { FadeSlideIn, ScalePressable } from '@/components/MotionPrimitives';
 import { NotificationBellButton } from '@/components/NotificationInboxModal';
 import { RequestCard } from '@/components/RequestCard';
 import { SettingsButton } from '@/components/SettingsModal';
@@ -36,6 +37,7 @@ export default function ResidentDashboardScreen() {
   const isWideGrid = width >= 1280;
   const { user, profile } = useAuth();
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const userId = user?.id ?? null;
 
   const [requests, setRequests] = useState<RequestWithDetails[]>([]);
@@ -162,74 +164,90 @@ export default function ResidentDashboardScreen() {
         </View>
       </GlassSurface>
     ) : (
-      <View className="flex-row items-center justify-between gap-3 rounded-card border border-border bg-surface p-4">
-        <View className="flex-1">
-          <Text className="text-sm font-bold text-ink">No barangay assigned yet</Text>
-          <Text className="text-xs text-ink-muted">
-            Set your Philippine barangay in Profile to view hall directions &amp; GCash QR.
-          </Text>
+      <GlassSurface intensity="subtle" borderRadius={16}>
+        <View className="flex-row items-center justify-between gap-3 p-4">
+          <View className="flex-1">
+            <Text className="text-sm font-bold text-ink">No barangay assigned yet</Text>
+            <Text className="text-xs text-ink-muted">
+              Set your Philippine barangay in Profile to view hall directions &amp; GCash QR.
+            </Text>
+          </View>
+          <Button
+            label="Set Barangay"
+            size="sm"
+            variant="outline"
+            onPress={() => router.push('/(resident)/(tabs)/profile')}
+          />
         </View>
-        <Button
-          label="Set Barangay"
-          size="sm"
-          variant="outline"
-          onPress={() => router.push('/(resident)/(tabs)/profile')}
-        />
-      </View>
+      </GlassSurface>
     );
 
   const readyBannerCard = readyRequest ? (
-    <Pressable
-      onPress={() =>
-        router.push({
-          pathname: '/(resident)/request/[id]',
-          params: { id: readyRequest.id },
-        })
-      }
-      accessibilityRole="button"
-      className="flex-row items-center gap-3.5 rounded-card border border-primary-200 bg-primary p-4"
-      style={({ pressed }) => (pressed ? { opacity: 0.92 } : undefined)}
-    >
-      <View className="h-11 w-11 items-center justify-center rounded-lg bg-primary-800">
-        <MaterialIcons name="qr-code-2" size={24} color={colors.accent} />
-      </View>
-      <View className="flex-1 gap-0.5">
-        <Text className="text-sm font-bold text-white">
-          {readyRequest.document_type?.name ?? 'Document'} is ready for pickup
-        </Text>
-        <Text className="text-xs text-primary-100">
-          Tap to open your QR pickup pass for the barangay counter.
-        </Text>
-      </View>
-      <MaterialIcons name="chevron-right" size={22} color="#FFFFFF" />
-    </Pressable>
+    <FadeSlideIn delay={40} duration={300}>
+      <ScalePressable
+        onPress={() =>
+          router.push({
+            pathname: '/(resident)/request/[id]',
+            params: { id: readyRequest.id },
+          })
+        }
+        pressedScale={0.985}
+        accessibilityRole="button"
+        className="flex-row items-center gap-3.5 rounded-2xl border border-primary-200 bg-primary p-4"
+      >
+        <View className="h-11 w-11 items-center justify-center rounded-lg bg-primary-800">
+          <MaterialIcons name="qr-code-2" size={24} color={colors.accent} />
+        </View>
+        <View className="flex-1 gap-0.5">
+          <Text className="text-sm font-bold text-white">
+            {readyRequest.document_type?.name ?? 'Document'} is ready for pickup
+          </Text>
+          <Text className="text-xs text-primary-100">
+            Tap to open your QR pickup pass for the barangay counter.
+          </Text>
+        </View>
+        <MaterialIcons name="chevron-right" size={22} color="#FFFFFF" />
+      </ScalePressable>
+    </FadeSlideIn>
   ) : null;
 
   const filterBar = (
-    <View className="flex-row flex-wrap gap-2">
+    <GlassGroup spacing={8} className="flex-row flex-wrap gap-2">
       {FILTERS.map((item) => {
         const selected = filter === item.key;
+        if (selected) {
+          return (
+            <ScalePressable
+              key={item.key}
+              onPress={() => setFilter(item.key)}
+              pressedScale={0.95}
+              containerStyle={{ alignSelf: 'flex-start' }}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              className="rounded-full border border-primary bg-primary px-3.5 py-1.5"
+            >
+              <Text className="text-xs font-semibold text-white">{item.label}</Text>
+            </ScalePressable>
+          );
+        }
         return (
-          <Pressable
+          <ScalePressable
             key={item.key}
             onPress={() => setFilter(item.key)}
+            pressedScale={0.95}
+            containerStyle={{ alignSelf: 'flex-start' }}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            className={`rounded-full border px-3.5 py-1.5 ${
-              selected ? 'border-primary bg-primary' : 'border-border bg-surface'
-            }`}
           >
-            <Text
-              className={`text-xs font-semibold ${
-                selected ? 'text-white' : 'text-ink-muted'
-              }`}
-            >
-              {item.label}
-            </Text>
-          </Pressable>
+            <GlassSurface intensity="subtle" interactive borderRadius={9999}>
+              <View className="px-3.5 py-1.5">
+                <Text className="text-xs font-semibold text-ink-muted">{item.label}</Text>
+              </View>
+            </GlassSurface>
+          </ScalePressable>
         );
       })}
-    </View>
+    </GlassGroup>
   );
 
   const requestsListContent = loading ? (
@@ -256,10 +274,11 @@ export default function ResidentDashboardScreen() {
     />
   ) : isWideGrid ? (
     <View className="flex-row flex-wrap gap-3.5">
-      {filteredRequests.map((item) => (
+      {filteredRequests.map((item, idx) => (
         <View key={item.id} style={{ width: '48.8%' }}>
           <RequestCard
             request={item}
+            index={idx}
             onPress={() =>
               router.push({
                 pathname: '/(resident)/request/[id]',
@@ -272,10 +291,11 @@ export default function ResidentDashboardScreen() {
     </View>
   ) : (
     <View className="gap-3">
-      {filteredRequests.map((item) => (
+      {filteredRequests.map((item, idx) => (
         <RequestCard
           key={item.id}
           request={item}
+          index={idx}
           onPress={() =>
             router.push({
               pathname: '/(resident)/request/[id]',
@@ -290,6 +310,7 @@ export default function ResidentDashboardScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       contentContainerStyle={{
         paddingTop: isDesktop ? 28 : insets.top + 20,
         paddingBottom: isDesktop ? 44 : insets.bottom + FLOATING_NAV_CLEARANCE,
@@ -365,52 +386,64 @@ export default function ResidentDashboardScreen() {
                   <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
                     Request Overview
                   </Text>
-                  <View className="flex-row gap-2.5">
-                    <View className="flex-1 rounded-xl border border-border bg-surface p-3">
-                      <Text className="text-[11px] font-medium text-ink-subtle">In Progress</Text>
-                      <Text className="mt-1 text-2xl font-extrabold text-ink">
-                        {counts.active}
-                      </Text>
-                    </View>
-                    <View className="flex-1 rounded-xl border border-primary-200 bg-primary-50/70 p-3">
-                      <Text className="text-[11px] font-medium text-primary">Ready</Text>
-                      <Text className="mt-1 text-2xl font-extrabold text-primary">
-                        {counts.ready}
-                      </Text>
-                    </View>
-                    <View className="flex-1 rounded-xl border border-border bg-surface p-3">
-                      <Text className="text-[11px] font-medium text-ink-subtle">Completed</Text>
-                      <Text className="mt-1 text-2xl font-extrabold text-ink">
-                        {counts.completed}
-                      </Text>
-                    </View>
-                  </View>
+                  <GlassGroup spacing={10} className="flex-row gap-2.5">
+                    <GlassSurface intensity="subtle" borderRadius={12} style={{ flex: 1 }}>
+                      <View className="p-3">
+                        <Text className="text-[11px] font-medium text-ink-subtle">In Progress</Text>
+                        <Text className="mt-1 text-2xl font-extrabold text-ink">
+                          {counts.active}
+                        </Text>
+                      </View>
+                    </GlassSurface>
+                    <GlassSurface
+                      intensity="subtle"
+                      borderRadius={12}
+                      style={{ flex: 1, borderColor: colors.primary + '38' }}
+                    >
+                      <View className="p-3">
+                        <Text className="text-[11px] font-medium text-primary">Ready</Text>
+                        <Text className="mt-1 text-2xl font-extrabold text-primary">
+                          {counts.ready}
+                        </Text>
+                      </View>
+                    </GlassSurface>
+                    <GlassSurface intensity="subtle" borderRadius={12} style={{ flex: 1 }}>
+                      <View className="p-3">
+                        <Text className="text-[11px] font-medium text-ink-subtle">Completed</Text>
+                        <Text className="mt-1 text-2xl font-extrabold text-ink">
+                          {counts.completed}
+                        </Text>
+                      </View>
+                    </GlassSurface>
+                  </GlassGroup>
                 </View>
               </GlassSurface>
 
               {barangayCard}
 
-              <View className="gap-3 rounded-card border border-border bg-surface p-4">
-                <View className="flex-row items-center gap-2.5">
-                  <View className="h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
-                    <MaterialIcons name="post-add" size={20} color={colors.primary} />
+              <GlassSurface intensity="regular" borderRadius={16}>
+                <View className="gap-3 p-4">
+                  <View className="flex-row items-center gap-2.5">
+                    <View className="h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
+                      <MaterialIcons name="post-add" size={20} color={colors.primary} />
+                    </View>
+                    <View className="flex-1">
+                      <Text className="text-sm font-bold text-ink">Need a Barangay Document?</Text>
+                      <Text className="text-xs text-ink-muted">
+                        Clearance, Indigency, Residency, or Business Permit.
+                      </Text>
+                    </View>
                   </View>
-                  <View className="flex-1">
-                    <Text className="text-sm font-bold text-ink">Need a Barangay Document?</Text>
-                    <Text className="text-xs text-ink-muted">
-                      Clearance, Indigency, Residency, or Business Permit.
-                    </Text>
-                  </View>
+                  <Button
+                    label="Start New Request"
+                    variant="outline"
+                    size="sm"
+                    icon="arrow-forward"
+                    onPress={() => router.push('/(resident)/(tabs)/request-new')}
+                    fullWidth
+                  />
                 </View>
-                <Button
-                  label="Start New Request"
-                  variant="outline"
-                  size="sm"
-                  icon="arrow-forward"
-                  onPress={() => router.push('/(resident)/(tabs)/request-new')}
-                  fullWidth
-                />
-              </View>
+              </GlassSurface>
             </View>
           </View>
         ) : (
@@ -419,20 +452,30 @@ export default function ResidentDashboardScreen() {
             {readyBannerCard}
 
             {/* Summary metrics */}
-            <View className="flex-row gap-3">
-              <View className="flex-1 rounded-card border border-border bg-surface p-3.5">
-                <Text className="text-xs font-medium text-ink-subtle">In Progress</Text>
-                <Text className="mt-1 text-2xl font-bold text-ink">{counts.active}</Text>
-              </View>
-              <View className="flex-1 rounded-card border border-border bg-surface p-3.5">
-                <Text className="text-xs font-medium text-ink-subtle">Ready</Text>
-                <Text className="mt-1 text-2xl font-bold text-primary">{counts.ready}</Text>
-              </View>
-              <View className="flex-1 rounded-card border border-border bg-surface p-3.5">
-                <Text className="text-xs font-medium text-ink-subtle">Completed</Text>
-                <Text className="mt-1 text-2xl font-bold text-ink">{counts.completed}</Text>
-              </View>
-            </View>
+            <GlassGroup spacing={10} className="flex-row gap-3">
+              <GlassSurface intensity="subtle" borderRadius={14} style={{ flex: 1 }}>
+                <View className="p-3.5">
+                  <Text className="text-xs font-medium text-ink-subtle">In Progress</Text>
+                  <Text className="mt-1 text-2xl font-bold text-ink">{counts.active}</Text>
+                </View>
+              </GlassSurface>
+              <GlassSurface
+                intensity="subtle"
+                borderRadius={14}
+                style={{ flex: 1, borderColor: colors.primary + '38' }}
+              >
+                <View className="p-3.5">
+                  <Text className="text-xs font-medium text-ink-subtle">Ready</Text>
+                  <Text className="mt-1 text-2xl font-bold text-primary">{counts.ready}</Text>
+                </View>
+              </GlassSurface>
+              <GlassSurface intensity="subtle" borderRadius={14} style={{ flex: 1 }}>
+                <View className="p-3.5">
+                  <Text className="text-xs font-medium text-ink-subtle">Completed</Text>
+                  <Text className="mt-1 text-2xl font-bold text-ink">{counts.completed}</Text>
+                </View>
+              </GlassSurface>
+            </GlassGroup>
 
             {filterBar}
 

@@ -4,6 +4,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
+import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { TextField } from '@/components/TextField';
 import { addDaysToDate, formatSlotDate, formatTimeWindow } from '@/constants/format';
@@ -23,6 +24,7 @@ const PRESET_WINDOWS = ['08:00-10:00', '10:00-12:00', '13:00-15:00', '15:00-17:0
 
 export default function AdminSchedulesScreen() {
   const { colors } = useTheme();
+  const glassCanvasStyle = useGlassCanvasStyle();
   const todayManila = useMemo(() => getTodayManilaDate(), []);
 
   const [slots, setSlots] = useState<PickupSlot[]>([]);
@@ -248,6 +250,7 @@ export default function AdminSchedulesScreen() {
   return (
     <ScrollView
       className="flex-1 bg-surface-muted"
+      style={glassCanvasStyle}
       contentContainerStyle={{ padding: 24, paddingBottom: FLOATING_NAV_CLEARANCE }}
       refreshControl={
         <RefreshControl
