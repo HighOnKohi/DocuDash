@@ -75,8 +75,9 @@ export default function RegisterScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
 
+  const requiresBotProtection = Platform.OS === 'web';
   const isBusy = submitting || oauthProvider !== null;
-  const isHumanVerified = Boolean(botVerification);
+  const isHumanVerified = !requiresBotProtection || Boolean(botVerification);
 
   const handleResetBotCheck = useCallback(() => {
     setBotVerification(null);
@@ -85,7 +86,7 @@ export default function RegisterScreen() {
   async function handleOAuthSignUp(provider: OAuthProvider) {
     setErrorMessage(null);
 
-    if (!botVerification) {
+    if (requiresBotProtection && !botVerification) {
       setErrorMessage(
         'Please complete the "I am not a robot" verification above before signing up with Google.'
       );
@@ -112,7 +113,7 @@ export default function RegisterScreen() {
 
   async function handleGoogleIdToken(idToken: string, nonce?: string) {
     setErrorMessage(null);
-    if (!botVerification) {
+    if (requiresBotProtection && !botVerification) {
       setErrorMessage(
         'Please complete the "I am not a robot" verification above before signing up with Google.'
       );
@@ -135,7 +136,7 @@ export default function RegisterScreen() {
   async function handleSubmit() {
     setErrorMessage(null);
 
-    if (!botVerification) {
+    if (requiresBotProtection && !botVerification) {
       setErrorMessage(
         'Please complete the "I am not a robot" verification at the top of this form first.'
       );
@@ -248,25 +249,27 @@ export default function RegisterScreen() {
 
   const verificationSection = (
     <View className="gap-4">
-      <BotProtectionField
-        key={botResetKey}
-        disabled={isBusy || Boolean(configError)}
-        verifiedToken={botVerification?.verifiedToken ?? null}
-        expiresAt={botVerification?.expiresAt ?? null}
-        onVerified={setBotVerification}
-        onReset={handleResetBotCheck}
-      />
+      {requiresBotProtection ? (
+        <BotProtectionField
+          key={botResetKey}
+          disabled={isBusy || Boolean(configError)}
+          verifiedToken={botVerification?.verifiedToken ?? null}
+          expiresAt={botVerification?.expiresAt ?? null}
+          onVerified={setBotVerification}
+          onReset={handleResetBotCheck}
+        />
+      ) : null}
 
       <SocialAuthButtons
         mode="signup"
         disabled={Boolean(configError) || submitting || !isHumanVerified}
         loadingProvider={oauthProvider}
         onPressProvider={(provider) => void handleOAuthSignUp(provider)}
-        enableWebGis={isHumanVerified}
+        enableWebGis={requiresBotProtection && isHumanVerified}
         onGoogleIdToken={(idToken, nonce) => void handleGoogleIdToken(idToken, nonce)}
         onGoogleError={setErrorMessage}
         helperText={
-          isHumanVerified
+          !requiresBotProtection || isHumanVerified
             ? 'Signing up with Google will still ask you to enter your resident details, barangay address, and RA 10173 consent on the next step.'
             : 'Complete Bot Protection above first to unlock Google or Email registration.'
         }

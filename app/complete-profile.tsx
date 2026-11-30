@@ -276,8 +276,9 @@ export default function CompleteProfileScreen() {
                 Account Password (Optional)
               </Text>
               <Text className="text-xs leading-5 text-ink-muted">
-                Optional — set a password now if you also want to sign in with email &amp; password.
-                You can skip this and set one anytime in Settings.
+                Optional — create a separate DocuDash password if you also want to sign in with
+                email &amp; password (do not enter your Google password). You can skip this and set
+                one anytime in Settings.
               </Text>
 
               <View

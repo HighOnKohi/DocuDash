@@ -57,8 +57,9 @@ export default function LoginScreen() {
     message: string;
   } | null>(null);
 
+  const requiresBotProtection = Platform.OS === 'web';
   const isBusy = submitting || oauthProvider !== null;
-  const isHumanVerified = Boolean(botVerification);
+  const isHumanVerified = !requiresBotProtection || Boolean(botVerification);
   const canSubmit = Boolean(email.trim() && password && isHumanVerified && !configError && !isBusy);
 
   const handleResetBotCheck = useCallback(() => {
@@ -73,7 +74,7 @@ export default function LoginScreen() {
       return;
     }
 
-    if (!botVerification) {
+    if (requiresBotProtection && !botVerification) {
       setErrorMessage('Please complete the "I am not a robot" security check before signing in.');
       return;
     }
@@ -96,7 +97,7 @@ export default function LoginScreen() {
   async function handleOAuthLogin(provider: OAuthProvider) {
     setErrorMessage(null);
 
-    if (!botVerification) {
+    if (requiresBotProtection && !botVerification) {
       setErrorMessage(
         'Please complete the "I am not a robot" security check before continuing with Google.'
       );
@@ -121,7 +122,7 @@ export default function LoginScreen() {
 
   async function handleGoogleIdToken(idToken: string, nonce?: string) {
     setErrorMessage(null);
-    if (!botVerification) {
+    if (requiresBotProtection && !botVerification) {
       setErrorMessage(
         'Please complete the "I am not a robot" security check before continuing with Google.'
       );
@@ -247,14 +248,16 @@ export default function LoginScreen() {
         <Text className="text-sm font-semibold text-primary">Forgot your password?</Text>
       </Pressable>
 
-      <BotProtectionField
-        key={botResetKey}
-        disabled={isBusy || Boolean(configError)}
-        verifiedToken={botVerification?.verifiedToken ?? null}
-        expiresAt={botVerification?.expiresAt ?? null}
-        onVerified={setBotVerification}
-        onReset={handleResetBotCheck}
-      />
+      {requiresBotProtection ? (
+        <BotProtectionField
+          key={botResetKey}
+          disabled={isBusy || Boolean(configError)}
+          verifiedToken={botVerification?.verifiedToken ?? null}
+          expiresAt={botVerification?.expiresAt ?? null}
+          onVerified={setBotVerification}
+          onReset={handleResetBotCheck}
+        />
+      ) : null}
     </View>
   );
 
@@ -291,11 +294,11 @@ export default function LoginScreen() {
         disabled={Boolean(configError) || submitting || !isHumanVerified}
         loadingProvider={oauthProvider}
         onPressProvider={(provider) => void handleOAuthLogin(provider)}
-        enableWebGis={isHumanVerified}
+        enableWebGis={requiresBotProtection && isHumanVerified}
         onGoogleIdToken={(idToken, nonce) => void handleGoogleIdToken(idToken, nonce)}
         onGoogleError={setErrorMessage}
         helperText={
-          !isHumanVerified
+          requiresBotProtection && !isHumanVerified
             ? 'Complete Bot Protection above to unlock Sign In and Google.'
             : undefined
         }

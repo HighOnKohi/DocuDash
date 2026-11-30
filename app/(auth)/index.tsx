@@ -68,8 +68,9 @@ export default function WelcomeScreen() {
   const [oauthError, setOauthError] = useState<string | null>(null);
   const [webGisFallback, setWebGisFallback] = useState(false);
 
+  const requiresBotProtection = Platform.OS === 'web';
   const useWebGis =
-    Platform.OS === 'web' && isWebGoogleGisConfigured() && !webGisFallback;
+    requiresBotProtection && isWebGoogleGisConfigured() && !webGisFallback;
 
   const handleResetBotCheck = useCallback(() => {
     setBotVerification(null);
@@ -108,8 +109,10 @@ export default function WelcomeScreen() {
     }
   }
 
-  async function handleStartGoogleOAuth(verified: BotVerifyResponse) {
-    setBotVerification(verified);
+  async function handleStartGoogleOAuth(verified?: BotVerifyResponse) {
+    if (verified) {
+      setBotVerification(verified);
+    }
     setOauthError(null);
     setOauthLoadingProvider('google');
     try {
@@ -159,11 +162,21 @@ export default function WelcomeScreen() {
         <View className="h-[1px] flex-1 bg-border" />
       </View>
 
+      {!requiresBotProtection && oauthError ? (
+        <Banner tone="error" message={oauthError} />
+      ) : null}
+
       <SocialAuthButtons
         mode="signin"
         disabled={Boolean(configError)}
         loadingProvider={oauthLoadingProvider}
-        onPressProvider={() => handleOpenGoogleModal()}
+        onPressProvider={() => {
+          if (requiresBotProtection) {
+            handleOpenGoogleModal();
+          } else {
+            void handleStartGoogleOAuth();
+          }
+        }}
         helperText="New Google users will still complete resident details & RA 10173 consent next."
       />
 
@@ -312,9 +325,9 @@ export default function WelcomeScreen() {
       <PrivacyPolicyModal visible={privacyVisible} onClose={() => setPrivacyVisible(false)} />
       <TermsModal visible={termsVisible} onClose={() => setTermsVisible(false)} />
 
-      {/* Human verification gate before launching Google OAuth from Welcome */}
+      {/* Human verification gate before launching Google OAuth from Welcome (Web only) */}
       <GlassModal
-        visible={googleModalVisible}
+        visible={requiresBotProtection && googleModalVisible}
         onRequestClose={handleCloseGoogleModal}
         maxWidth={448}
         padding={20}
