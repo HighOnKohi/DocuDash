@@ -333,12 +333,11 @@ update public.requests r
 set processing_days_snapshot = coalesce(d.processing_days, 1),
     estimated_pickup_date = coalesce(
       r.estimated_pickup_date,
-      ps.slot_date,
+      (select ps.slot_date from public.pickup_slots ps where ps.id = r.pickup_slot_id),
       private.add_business_days((r.created_at at time zone 'Asia/Manila')::date, coalesce(d.processing_days, 1))
     ),
     required_docs_snapshot = coalesce(r.required_docs_snapshot, d.required_docs)
 from public.document_types d
-left join public.pickup_slots ps on ps.id = r.pickup_slot_id
 where d.id = r.document_type_id
   and (r.estimated_pickup_date is null or r.required_docs_snapshot is null);
 
@@ -352,8 +351,13 @@ set search_path = ''
 as $$
 declare
   v_barangay_id     uuid;
-  v_doc             record;
-  v_cfg             record;
+  v_doc_fee         numeric(10, 2);
+  v_doc_days        integer;
+  v_doc_docs        jsonb;
+  v_doc_barangay_id uuid;
+  v_cfg_fee         numeric(10, 2);
+  v_cfg_days        integer;
+  v_cfg_docs        jsonb;
   v_effective_fee   numeric(10, 2);
   v_effective_days  integer;
   v_effective_docs  jsonb;
@@ -366,23 +370,23 @@ begin
   v_barangay_id := coalesce(v_barangay_id, new.barangay_id);
   new.barangay_id := v_barangay_id;
 
-  select d.id, d.fee, d.processing_days, d.required_docs, d.barangay_id
-  into v_doc
+  select d.fee, d.processing_days, d.required_docs, d.barangay_id
+  into v_doc_fee, v_doc_days, v_doc_docs, v_doc_barangay_id
   from public.document_types d
   where d.id = new.document_type_id;
 
-  if v_barangay_id is not null and v_doc.barangay_id is null then
+  if v_barangay_id is not null and v_doc_barangay_id is null then
     select c.fee, c.processing_days, c.required_docs
-    into v_cfg
+    into v_cfg_fee, v_cfg_days, v_cfg_docs
     from public.barangay_document_configs c
     where c.barangay_id = v_barangay_id
       and c.document_type_id = new.document_type_id
     limit 1;
   end if;
 
-  v_effective_fee  := coalesce(v_cfg.fee, v_doc.fee, 0);
-  v_effective_days := coalesce(v_cfg.processing_days, v_doc.processing_days, 1);
-  v_effective_docs := coalesce(v_cfg.required_docs, v_doc.required_docs, '[]'::jsonb);
+  v_effective_fee  := coalesce(v_cfg_fee, v_doc_fee, 0);
+  v_effective_days := coalesce(v_cfg_days, v_doc_days, 1);
+  v_effective_docs := coalesce(v_cfg_docs, v_doc_docs, '[]'::jsonb);
 
   new.payment_amount := v_effective_fee;
   new.processing_days_snapshot := v_effective_days;
@@ -670,14 +674,22 @@ create policy audit_logs_staff_insert on public.audit_logs
   );
 
 -- Also isolate retained deleted_account_records to each barangay's staff.
-drop policy if exists deleted_account_records_staff_select on public.deleted_account_records;
-create policy deleted_account_records_staff_select on public.deleted_account_records
-  for select to authenticated
-  using (
-    (select public.is_staff())
-    and barangay_id is not null
-    and barangay_id = (select public.current_user_barangay_id())
-  );
+do $$
+begin
+  if to_regclass('public.deleted_account_records') is not null then
+    execute 'drop policy if exists deleted_account_records_staff_select on public.deleted_account_records';
+    execute $pol$
+      create policy deleted_account_records_staff_select on public.deleted_account_records
+        for select to authenticated
+        using (
+          (select public.is_staff())
+          and barangay_id is not null
+          and barangay_id = (select public.current_user_barangay_id())
+        )
+    $pol$;
+  end if;
+end
+$$;
 
 -- -----------------------------------------------------------------------------
 -- 7. Publish new per-barangay customization tables to Supabase Realtime
