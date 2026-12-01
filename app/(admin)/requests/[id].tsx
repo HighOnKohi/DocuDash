@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 
+import { LiveStatusPill } from '@/components/AnalyticsCharts';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { useGlassCanvasStyle } from '@/components/GlassSurface';
@@ -23,12 +24,14 @@ import {
   formatAuditAction,
   formatDateTime,
   formatFee,
+  formatProcessingTime,
   formatSlotDate,
   formatTimeWindow,
   getPaymentStatusLabel,
 } from '@/constants/format';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useLiveSync } from '@/hooks/useLiveSync';
 import { listAuditLogs } from '@/services/auditService';
 import {
   approveRequest,
@@ -108,7 +111,6 @@ export default function AdminRequestReviewScreen() {
     async (options: { silent?: boolean } = {}) => {
       if (!id) return;
       if (!options.silent) setLoading(true);
-      setLoadError(null);
       try {
         const [reqData, logs] = await Promise.all([
           getRequestById(id),
@@ -116,8 +118,11 @@ export default function AdminRequestReviewScreen() {
         ]);
         setRequest(reqData);
         setAuditLogs(logs);
+        setLoadError(null);
       } catch (error) {
-        setLoadError(toServiceError(error, 'Unable to load request record.').message);
+        if (!options.silent) {
+          setLoadError(toServiceError(error, 'Unable to load request record.').message);
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -125,6 +130,20 @@ export default function AdminRequestReviewScreen() {
     },
     [id]
   );
+
+  const subscribeDetail = useCallback(
+    (notify: () => void) => {
+      if (!id) return () => {};
+      return subscribeToRequest(id, notify);
+    },
+    [id]
+  );
+
+  const { lastSyncedAt, markSynced } = useLiveSync({
+    enabled: Boolean(id),
+    onSync: () => refreshAll({ silent: true }),
+    subscribe: subscribeDetail,
+  });
 
   useEffect(() => {
     if (!id) return;
@@ -138,6 +157,7 @@ export default function AdminRequestReviewScreen() {
         setRequest(reqData);
         setAuditLogs(logs);
         setLoadError(null);
+        markSynced();
       })
       .catch((error) => {
         if (!active) return;
@@ -150,15 +170,7 @@ export default function AdminRequestReviewScreen() {
     return () => {
       active = false;
     };
-  }, [id]);
-
-  useEffect(() => {
-    if (!id) return;
-    const unsubscribe = subscribeToRequest(id, () => {
-      void refreshAll({ silent: true });
-    });
-    return unsubscribe;
-  }, [id, refreshAll]);
+  }, [id, markSynced]);
 
   // Live countdown timer for active 60-second signed URL
   useEffect(() => {
@@ -185,6 +197,18 @@ export default function AdminRequestReviewScreen() {
   }, [request?.attachments]);
 
   const isOwnRequest = Boolean(request && user?.id && request.resident_id === user.id);
+  const isDeletedResident = Boolean(
+    request && (request.resident_account_deleted || !request.resident_id)
+  );
+  const residentDisplayName =
+    request?.resident?.full_name ?? request?.resident_full_name ?? 'Deleted Resident';
+  const residentDisplayContact =
+    request?.resident?.contact_number ?? request?.resident_contact_number ?? '—';
+  const residentDisplayAddress =
+    request?.resident?.address ?? request?.resident_address ?? '—';
+  const effectiveRequiredDocs =
+    request?.required_docs_snapshot ?? request?.document_type?.required_docs ?? [];
+  const effectiveFee = request ? request.payment_amount || (request.document_type?.fee ?? 0) : 0;
 
   async function openExternalUrl(url: string) {
     if (Platform.OS === 'web') {
@@ -331,7 +355,7 @@ export default function AdminRequestReviewScreen() {
     requestId: string,
     event: NotifyResidentPayload['event']
   ): Promise<string> {
-    if (!sendNotification) return '';
+    if (!sendNotification || isDeletedResident) return '';
     try {
       const result = await notifyResident({ requestId, event });
       if (result.deliveredVia === 'email_and_push') {
@@ -484,7 +508,8 @@ export default function AdminRequestReviewScreen() {
           </Pressable>
 
           {request ? (
-            <View className="flex-row items-center gap-2">
+            <View className="flex-row flex-wrap items-center gap-2">
+              <LiveStatusPill lastSyncedAt={lastSyncedAt} />
               <StatusBadge status={request.status} />
             </View>
           ) : null}
@@ -518,7 +543,7 @@ export default function AdminRequestReviewScreen() {
               {/* Document & Resident details */}
               <Card
                 title={request.document_type?.name ?? 'Barangay Document'}
-                subtitle={`Fee: ${formatFee(request.document_type?.fee ?? 0)} · Submitted ${formatDateTime(request.created_at)}`}
+                subtitle={`Fee: ${formatFee(effectiveFee)} · Submitted ${formatDateTime(request.created_at)}`}
                 rightSlot={
                   <Text className="font-mono text-xs text-ink-subtle">
                     #{request.id.slice(0, 8)}
@@ -527,20 +552,34 @@ export default function AdminRequestReviewScreen() {
               >
                 <View className="gap-4">
                   <View className="gap-2 rounded-lg border border-border bg-surface-muted p-4">
-                    <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                      Resident Details
-                    </Text>
+                    <View className="flex-row flex-wrap items-center justify-between gap-2">
+                      <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+                        Resident Details
+                      </Text>
+                      {isDeletedResident ? (
+                        <View className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 dark:border-amber-800 dark:bg-amber-950/60">
+                          <Text className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                            Deleted Account · Record Retained
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
                     <View className="gap-1.5">
-                      <Text className="text-base font-bold text-ink">
-                        {request.resident?.full_name ?? 'Unknown Resident'}
+                      <Text className="text-base font-bold text-ink">{residentDisplayName}</Text>
+                      <Text className="text-sm text-ink-muted">
+                        Contact: {residentDisplayContact}
                       </Text>
                       <Text className="text-sm text-ink-muted">
-                        Contact: {request.resident?.contact_number ?? '—'}
-                      </Text>
-                      <Text className="text-sm text-ink-muted">
-                        Address: {request.resident?.address ?? '—'}
+                        Address: {residentDisplayAddress}
                       </Text>
                     </View>
+                    {isDeletedResident ? (
+                      <Text className="pt-1 text-xs leading-5 text-ink-subtle">
+                        This resident deleted their account. Name, contact, address, and request
+                        history remain archived for barangay records; all uploaded IDs and payment
+                        proofs were permanently purged.
+                      </Text>
+                    ) : null}
                   </View>
 
                   <View className="gap-1">
@@ -553,12 +592,14 @@ export default function AdminRequestReviewScreen() {
                   <View className="flex-row flex-wrap gap-4 border-t border-border pt-3">
                     <View className="min-w-[180px] flex-1 gap-0.5">
                       <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                        Pickup Slot
+                        Estimated Pickup Date
                       </Text>
                       <Text className="text-sm font-semibold text-ink">
                         {request.pickup_slot
                           ? `${formatSlotDate(request.pickup_slot.slot_date)} · ${formatTimeWindow(request.pickup_slot.time_window)}`
-                          : 'No slot booked'}
+                          : request.estimated_pickup_date
+                            ? `${formatSlotDate(request.estimated_pickup_date)} (${formatProcessingTime(request.processing_days_snapshot)})`
+                            : 'Not set'}
                       </Text>
                     </View>
                     <View className="min-w-[140px] flex-1 gap-0.5">
@@ -632,8 +673,14 @@ export default function AdminRequestReviewScreen() {
                   ) : null}
 
                   {/* Checklist of required documents */}
+                  {isDeletedResident ? (
+                    <Banner
+                      tone="info"
+                      message="Uploaded requirement attachments and payment proofs were permanently purged when this account was deleted."
+                    />
+                  ) : null}
                   <View className="gap-3">
-                    {(request.document_type?.required_docs ?? []).map((spec) => {
+                    {effectiveRequiredDocs.map((spec) => {
                       const files = attachmentsByDocType.get(spec.key) ?? [];
                       return (
                         <View
@@ -837,21 +884,28 @@ export default function AdminRequestReviewScreen() {
 
                   {(request.status === 'pending' || request.status === 'reviewing') && !isOwnRequest ? (
                     <>
-                      <Pressable
-                        onPress={() => setSendNotification((prev) => !prev)}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: sendNotification }}
-                        className="flex-row items-center gap-2 rounded-lg border border-border bg-surface-muted px-3 py-2.5"
-                      >
-                        <MaterialIcons
-                          name={sendNotification ? 'check-box' : 'check-box-outline-blank'}
-                          size={20}
-                          color={sendNotification ? colors.primary : colors.inkSubtle}
+                      {!isDeletedResident ? (
+                        <Pressable
+                          onPress={() => setSendNotification((prev) => !prev)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: sendNotification }}
+                          className="flex-row items-center gap-2 rounded-lg border border-border bg-surface-muted px-3 py-2.5"
+                        >
+                          <MaterialIcons
+                            name={sendNotification ? 'check-box' : 'check-box-outline-blank'}
+                            size={20}
+                            color={sendNotification ? colors.primary : colors.inkSubtle}
+                          />
+                          <Text className="flex-1 text-xs font-medium text-ink">
+                            Notify resident via `/api/notify-resident` after status change
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <Banner
+                          tone="warning"
+                          message="Resident account was deleted — notifications cannot be sent."
                         />
-                        <Text className="flex-1 text-xs font-medium text-ink">
-                          Notify resident via `/api/notify-resident` after status change
-                        </Text>
-                      </Pressable>
+                      )}
 
                       {request.status === 'pending' ? (
                         <Button
@@ -944,15 +998,17 @@ export default function AdminRequestReviewScreen() {
                         onPress={() => router.push('/(admin)/scanner')}
                         fullWidth
                       />
-                      <Button
-                        label="Send Pickup Reminder"
-                        variant="outline"
-                        icon="notifications-active"
-                        loading={busyAction === 'reminder'}
-                        disabled={busyAction !== null}
-                        onPress={() => void handleSendReminder()}
-                        fullWidth
-                      />
+                      {!isDeletedResident ? (
+                        <Button
+                          label="Send Pickup Reminder"
+                          variant="outline"
+                          icon="notifications-active"
+                          loading={busyAction === 'reminder'}
+                          disabled={busyAction !== null}
+                          onPress={() => void handleSendReminder()}
+                          fullWidth
+                        />
+                      ) : null}
                     </View>
                   ) : null}
 

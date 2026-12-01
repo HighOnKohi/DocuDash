@@ -154,7 +154,7 @@ export async function listAllRequests(
   filters: ListAllRequestsFilters = {}
 ): Promise<RequestWithDetails[]> {
   const supabase = getSupabaseClient();
-  const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
+  const limit = Math.min(Math.max(filters.limit ?? 50, 1), 500);
   const offset = Math.max(filters.offset ?? 0, 0);
   const ascending = filters.ascending ?? true;
 
@@ -355,11 +355,12 @@ export async function notifyResident(
 }
 
 /**
- * Subscribes to live updates for a single request. Returns an unsubscribe callback.
+ * Subscribes to live updates for a single request, including newly uploaded
+ * attachments and audit trail entries for that request. Returns an unsubscribe callback.
  */
 export function subscribeToRequest(
   requestId: string,
-  onChange: (payload: RealtimePostgresChangesPayload<DocumentRequest>) => void
+  onChange: () => void
 ): () => void {
   const supabase = getSupabaseClient();
   const channel = supabase
@@ -372,7 +373,27 @@ export function subscribeToRequest(
         table: 'requests',
         filter: `id=eq.${requestId}`,
       },
-      onChange
+      () => onChange()
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'request_attachments',
+        filter: `request_id=eq.${requestId}`,
+      },
+      () => onChange()
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'audit_logs',
+        filter: `request_id=eq.${requestId}`,
+      },
+      () => onChange()
     )
     .subscribe();
 
@@ -410,18 +431,28 @@ export function subscribeToResidentRequests(
 
 /**
  * Subscribes to live updates for the full barangay request queue (staff/admin;
- * Supabase Realtime enforces RLS on delivered events).
+ * Supabase Realtime enforces RLS on delivered events). Also listens to
+ * `request_attachments` and `profiles` updates so attachment counts and resident
+ * profile updates reflect immediately.
  */
-export function subscribeToAllRequests(
-  onChange: (payload: RealtimePostgresChangesPayload<DocumentRequest>) => void
-): () => void {
+export function subscribeToAllRequests(onChange: () => void): () => void {
   const supabase = getSupabaseClient();
   const channel = supabase
     .channel(`all-requests-${Date.now()}`)
     .on<DocumentRequest>(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'requests' },
-      onChange
+      () => onChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'request_attachments' },
+      () => onChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'profiles' },
+      () => onChange()
     )
     .subscribe();
 

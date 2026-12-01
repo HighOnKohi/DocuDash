@@ -25,6 +25,7 @@ import { PrivacyPolicyModal } from '@/components/PrivacyPolicyModal';
 import { SettingsButton } from '@/components/SettingsModal';
 import { Banner } from '@/components/StateView';
 import { TermsModal } from '@/components/TermsModal';
+import { sanitizePhoneInput, validatePhilippinePhoneNumber } from '@/constants/phone';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { getOAuthUserSummary, setInitialAccountPassword } from '@/services/authService';
@@ -74,8 +75,9 @@ export default function CompleteProfileScreen() {
       return;
     }
 
-    if (!contactNumber.trim()) {
-      setErrorMessage('Please enter your Philippine mobile or landline number.');
+    const phoneCheck = validatePhilippinePhoneNumber(contactNumber);
+    if (!phoneCheck.ok) {
+      setErrorMessage(phoneCheck.error);
       return;
     }
 
@@ -117,7 +119,7 @@ export default function CompleteProfileScreen() {
       await completeOAuthOnboarding({
         fullName,
         address: resolvedAddress.address,
-        contactNumber,
+        contactNumber: phoneCheck.normalized,
         barangayCode: resolvedAddress.barangayCode,
         barangayName: resolvedAddress.barangayName,
         cityMunicipality: resolvedAddress.cityMunicipality,
@@ -196,8 +198,6 @@ export default function CompleteProfileScreen() {
             message="Your social login verified your identity. Enter your resident details, barangay address, and RA 10173 consent below to activate your account."
           />
 
-          {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
-
           <View className="gap-6">
             {/* 1. Personal Details */}
             <View className="gap-3">
@@ -245,11 +245,12 @@ export default function CompleteProfileScreen() {
                   <Text className="text-xs font-semibold text-primary">Contact number</Text>
                   <TextInput
                     value={contactNumber}
-                    onChangeText={setContactNumber}
-                    placeholder="09171234567"
+                    onChangeText={(value) => setContactNumber(sanitizePhoneInput(value))}
+                    placeholder="09178246109"
                     placeholderTextColor={colors.inkSubtle}
                     keyboardType="phone-pad"
                     autoComplete="tel"
+                    maxLength={13}
                     editable={!submitting}
                     onFocus={() => setFocusedField('contact')}
                     onBlur={() => setFocusedField(null)}
@@ -258,7 +259,7 @@ export default function CompleteProfileScreen() {
                   />
                 </View>
                 <Text className="px-1 text-xs text-ink-subtle">
-                  Philippine mobile or landline (e.g. 09171234567 or +639171234567)
+                  Digits and optional leading + only (e.g. 09178246109 or +639178246109)
                 </Text>
               </View>
             </View>
@@ -432,6 +433,8 @@ export default function CompleteProfileScreen() {
 
           {/* Bottom CTA */}
           <View className="gap-4 pt-2">
+            {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
+
             <Pressable
               onPress={() => void handleSubmit()}
               disabled={submitting || signingOut}

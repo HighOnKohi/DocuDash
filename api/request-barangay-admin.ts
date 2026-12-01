@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
+import { validatePhilippinePhoneNumber } from '../constants/phone';
 import type {
   BarangayAdminRequestPayload,
   BarangayAdminRequestResponse,
@@ -16,7 +17,6 @@ import { sendBarangayAdminRequestEmail } from './_lib/smtp';
 import { getSupabaseAdmin } from './_lib/supabaseAdmin';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CONTACT_PATTERN = /^\+?[0-9][0-9 -]{6,18}[0-9]$/;
 
 function requireStringField(
   raw: unknown,
@@ -80,13 +80,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       throw new HttpError(400, 'invalid_email', 'Please enter a valid work email address.');
     }
 
-    if (!CONTACT_PATTERN.test(payload.contactNumber)) {
-      throw new HttpError(
-        400,
-        'invalid_contact_number',
-        'Please enter a valid Philippine mobile or landline number.'
-      );
+    const phoneCheck = validatePhilippinePhoneNumber(payload.contactNumber);
+    if (!phoneCheck.ok) {
+      throw new HttpError(400, 'invalid_contact_number', phoneCheck.error);
     }
+    payload.contactNumber = phoneCheck.normalized;
 
     if (payload.googleMapsUrl && !/^https?:\/\//i.test(payload.googleMapsUrl)) {
       throw new HttpError(

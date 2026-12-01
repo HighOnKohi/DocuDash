@@ -31,6 +31,7 @@ import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
 import { TermsModal } from '@/components/TermsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
+import { sanitizePhoneInput, validatePhilippinePhoneNumber } from '@/constants/phone';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { toServiceError } from '@/services/supabase';
@@ -73,6 +74,8 @@ export default function RegisterScreen() {
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [oauthError, setOauthError] = useState<string | null>(null);
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
 
   const requiresBotProtection = Platform.OS === 'web';
@@ -85,12 +88,13 @@ export default function RegisterScreen() {
 
   async function handleOAuthSignUp(provider: OAuthProvider) {
     setErrorMessage(null);
+    setErrorCode(null);
+    setOauthError(null);
 
     if (requiresBotProtection && !botVerification) {
-      setErrorMessage(
-        'Please complete the "I am not a robot" verification above before signing up with Google.'
+      setOauthError(
+        'Please complete the "I am not a robot" verification above before continuing with Google.'
       );
-      scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
 
@@ -100,12 +104,12 @@ export default function RegisterScreen() {
       if (result.status === 'cancelled') {
         setOauthProvider(null);
       }
-      // First-time OAuth users have no `profiles` row yet, so Stack.Protected
-      // immediately routes them to /complete-profile to enter their details.
+      // Existing accounts are logged straight into their portal; first-time
+      // OAuth users have no `profiles` row yet and route to /complete-profile.
     } catch (error) {
       setBotVerification(null);
       setBotResetKey((k) => k + 1);
-      setErrorMessage(toServiceError(error, 'Unable to sign up with Google.').message);
+      setOauthError(toServiceError(error, 'Unable to continue with Google.').message);
     } finally {
       setOauthProvider(null);
     }
@@ -113,11 +117,12 @@ export default function RegisterScreen() {
 
   async function handleGoogleIdToken(idToken: string, nonce?: string) {
     setErrorMessage(null);
+    setErrorCode(null);
+    setOauthError(null);
     if (requiresBotProtection && !botVerification) {
-      setErrorMessage(
-        'Please complete the "I am not a robot" verification above before signing up with Google.'
+      setOauthError(
+        'Please complete the "I am not a robot" verification above before continuing with Google.'
       );
-      scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
 
@@ -127,7 +132,7 @@ export default function RegisterScreen() {
     } catch (error) {
       setBotVerification(null);
       setBotResetKey((k) => k + 1);
-      setErrorMessage(toServiceError(error, 'Unable to sign up with Google.').message);
+      setOauthError(toServiceError(error, 'Unable to continue with Google.').message);
     } finally {
       setOauthProvider(null);
     }
@@ -135,12 +140,13 @@ export default function RegisterScreen() {
 
   async function handleSubmit() {
     setErrorMessage(null);
+    setErrorCode(null);
+    setOauthError(null);
 
     if (requiresBotProtection && !botVerification) {
       setErrorMessage(
         'Please complete the "I am not a robot" verification at the top of this form first.'
       );
-      scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
 
@@ -154,8 +160,9 @@ export default function RegisterScreen() {
       return;
     }
 
-    if (!contactNumber.trim()) {
-      setErrorMessage('Please enter your Philippine mobile or landline number.');
+    const phoneCheck = validatePhilippinePhoneNumber(contactNumber);
+    if (!phoneCheck.ok) {
+      setErrorMessage(phoneCheck.error);
       return;
     }
 
@@ -194,7 +201,7 @@ export default function RegisterScreen() {
         password,
         fullName,
         address: resolvedAddress.address,
-        contactNumber,
+        contactNumber: phoneCheck.normalized,
         barangayCode: resolvedAddress.barangayCode,
         barangayName: resolvedAddress.barangayName,
         cityMunicipality: resolvedAddress.cityMunicipality,
@@ -212,7 +219,9 @@ export default function RegisterScreen() {
     } catch (error) {
       setBotVerification(null);
       setBotResetKey((k) => k + 1);
-      setErrorMessage(toServiceError(error, 'Unable to complete registration.').message);
+      const serviceErr = toServiceError(error, 'Unable to complete registration.');
+      setErrorMessage(serviceErr.message);
+      setErrorCode(serviceErr.code);
     } finally {
       setSubmitting(false);
     }
@@ -260,6 +269,8 @@ export default function RegisterScreen() {
         />
       ) : null}
 
+      {oauthError ? <Banner tone="error" message={oauthError} /> : null}
+
       <SocialAuthButtons
         mode="signup"
         disabled={Boolean(configError) || submitting || !isHumanVerified}
@@ -267,10 +278,10 @@ export default function RegisterScreen() {
         onPressProvider={(provider) => void handleOAuthSignUp(provider)}
         enableWebGis={requiresBotProtection && isHumanVerified}
         onGoogleIdToken={(idToken, nonce) => void handleGoogleIdToken(idToken, nonce)}
-        onGoogleError={setErrorMessage}
+        onGoogleError={setOauthError}
         helperText={
           !requiresBotProtection || isHumanVerified
-            ? 'Signing up with Google will still ask you to enter your resident details, barangay address, and RA 10173 consent on the next step.'
+            ? 'Existing Google accounts will sign in automatically. New Google users will complete resident details and RA 10173 consent next.'
             : 'Complete Bot Protection above first to unlock Google or Email registration.'
         }
       />
@@ -344,11 +355,12 @@ export default function RegisterScreen() {
           <Text className="text-xs font-semibold text-primary">Contact number</Text>
           <TextInput
             value={contactNumber}
-            onChangeText={setContactNumber}
-            placeholder="09171234567"
+            onChangeText={(value) => setContactNumber(sanitizePhoneInput(value))}
+            placeholder="09178246109"
             placeholderTextColor={colors.inkSubtle}
             keyboardType="phone-pad"
             autoComplete="tel"
+            maxLength={13}
             editable={!isBusy}
             onFocus={() => setFocusedField('contact')}
             onBlur={() => setFocusedField(null)}
@@ -357,7 +369,7 @@ export default function RegisterScreen() {
           />
         </View>
         <Text className="px-1 text-xs text-ink-subtle">
-          Philippine mobile or landline (e.g. 09171234567 or +639171234567)
+          Digits and optional leading + only (e.g. 09178246109 or +639178246109)
         </Text>
       </View>
     </View>
@@ -515,6 +527,19 @@ export default function RegisterScreen() {
 
   const submitSection = (
     <View className="gap-4 pt-2">
+      {errorMessage ? (
+        <Banner
+          tone="error"
+          message={errorMessage}
+          actionLabel={errorCode === 'email_already_registered' ? 'Go to Sign In' : undefined}
+          onAction={
+            errorCode === 'email_already_registered'
+              ? () => router.replace('/(auth)/login')
+              : undefined
+          }
+        />
+      ) : null}
+
       <Pressable
         onPress={() => void handleSubmit()}
         disabled={Boolean(configError) || isBusy}
@@ -595,7 +620,6 @@ export default function RegisterScreen() {
                     </View>
 
                     {configError ? <Banner tone="warning" message={configError} /> : null}
-                    {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
                     <View className="flex-row items-start gap-8">
                       <View className="flex-1 gap-6">
@@ -672,7 +696,6 @@ export default function RegisterScreen() {
                 </View>
 
                 {configError ? <Banner tone="warning" message={configError} /> : null}
-                {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
                 {verificationSection}
 

@@ -72,11 +72,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const requestRow: DocumentRequest = verifiedRequest;
 
     const [residentResult, docTypeResult, slotResult] = await Promise.all([
-      supabaseAdmin
-        .from('profiles')
-        .select('id, full_name, address, contact_number')
-        .eq('id', requestRow.resident_id)
-        .single(),
+      requestRow.resident_id
+        ? supabaseAdmin
+            .from('profiles')
+            .select('id, full_name, address, contact_number')
+            .eq('id', requestRow.resident_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
       supabaseAdmin
         .from('document_types')
         .select('id, name, fee')
@@ -91,7 +93,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         : Promise.resolve({ data: null, error: null }),
     ]);
 
-    if (residentResult.error || !residentResult.data) {
+    const resolvedResident = residentResult.data ?? {
+      id: requestRow.resident_id ?? requestRow.id,
+      full_name: requestRow.resident_full_name ?? 'Deleted Resident',
+      address: requestRow.resident_address ?? '',
+      contact_number: requestRow.resident_contact_number ?? '',
+    };
+
+    if (residentResult.error) {
       throw new HttpError(500, 'hydration_failed', 'Verified pickup, but failed to load resident.');
     }
     if (docTypeResult.error || !docTypeResult.data) {
@@ -112,7 +121,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const responsePayload: VerifyPickupResponse = {
       ok: true,
       request: requestRow,
-      resident: residentResult.data,
+      resident: resolvedResident,
       documentType: docTypeResult.data,
       pickupSlot: slotResult.data,
     };

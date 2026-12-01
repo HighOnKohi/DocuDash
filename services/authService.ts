@@ -10,6 +10,7 @@ import type {
   ProfileUpdate,
   UserRole,
 } from '@/types/database';
+import { validatePhilippinePhoneNumber } from '@/constants/phone';
 
 import {
   signOutNativeGoogle,
@@ -103,7 +104,7 @@ export interface AuthCallbackCompletionResult {
   confirmedEmail: boolean;
 }
 
-const CONTACT_NUMBER_PATTERN = /^\+?[0-9][0-9 -]{6,18}[0-9]$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // SHA-256 digest of the normalized App Manager email so no address literal is bundled into client code.
 const APP_MANAGER_EMAIL_SHA256 =
@@ -275,17 +276,15 @@ function validateResidentDetailsInput(input: CompleteOAuthProfileInput): {
       code: 'invalid_address',
     });
   }
-  if (!CONTACT_NUMBER_PATTERN.test(contactNumber)) {
-    throw new ServiceError(
-      'Enter a valid Philippine mobile or landline number (e.g. 09171234567 or +639171234567).',
-      { code: 'invalid_contact_number' }
-    );
+  const phoneCheck = validatePhilippinePhoneNumber(contactNumber);
+  if (!phoneCheck.ok) {
+    throw new ServiceError(phoneCheck.error, { code: 'invalid_contact_number' });
   }
 
   return {
     fullName,
     address,
-    contactNumber,
+    contactNumber: phoneCheck.normalized,
     barangayCode: input.barangayCode?.trim() || null,
     barangayName: input.barangayName?.trim() || null,
     cityMunicipality: input.cityMunicipality?.trim() || null,
@@ -297,12 +296,12 @@ function validateResidentDetailsInput(input: CompleteOAuthProfileInput): {
 /**
  * Registers a new resident account. Enforces explicit RA 10173 consent both
  * client-side and via the `on_auth_user_created` Postgres trigger (which also
- * forces `role = 'resident'`).
+ * forces `role = 'resident'`), and blocks duplicate email registrations.
  */
 export async function register(input: RegisterInput): Promise<RegisterResult> {
   const email = input.email.trim().toLowerCase();
-  if (!email) {
-    throw new ServiceError('Email address is required.', { code: 'invalid_email' });
+  if (!email || !EMAIL_PATTERN.test(email)) {
+    throw new ServiceError('Please enter a valid email address.', { code: 'invalid_email' });
   }
   if (input.password.length < 8) {
     throw new ServiceError('Password must be at least 8 characters long.', {
@@ -334,7 +333,22 @@ export async function register(input: RegisterInput): Promise<RegisterResult> {
   });
 
   if (error) {
+    if (/already\s*(registered|exists|in\s*use)/i.test(error.message)) {
+      throw new ServiceError(
+        'An account with this email address is already registered. Please sign in instead, or continue with Google.',
+        { code: 'email_already_registered', status: 409, cause: error }
+      );
+    }
     throw toServiceError(error, 'Unable to create your account.');
+  }
+
+  // When Supabase email confirmation is enabled, signing up with an existing
+  // email returns a obfuscated user object with an empty `identities` array.
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new ServiceError(
+      'An account with this email address is already registered. Please sign in instead, or continue with Google.',
+      { code: 'email_already_registered', status: 409 }
+    );
   }
 
   return {
@@ -730,14 +744,11 @@ export async function updateProfile(updates: ProfileUpdate): Promise<Profile> {
   }
 
   if (updates.contact_number !== undefined) {
-    const trimmed = updates.contact_number.trim();
-    if (!CONTACT_NUMBER_PATTERN.test(trimmed)) {
-      throw new ServiceError(
-        'Enter a valid Philippine mobile or landline number (e.g. 09171234567 or +639171234567).',
-        { code: 'invalid_contact_number' }
-      );
+    const phoneCheck = validatePhilippinePhoneNumber(updates.contact_number);
+    if (!phoneCheck.ok) {
+      throw new ServiceError(phoneCheck.error, { code: 'invalid_contact_number' });
     }
-    payload.contact_number = trimmed;
+    payload.contact_number = phoneCheck.normalized;
   }
 
   if (Object.keys(payload).length === 0) {

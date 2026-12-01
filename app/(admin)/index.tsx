@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 
+import { LiveStatusPill } from '@/components/AnalyticsCharts';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
@@ -25,6 +26,7 @@ import {
   getPaymentStatusLabel,
 } from '@/constants/format';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useLiveSync } from '@/hooks/useLiveSync';
 import { listAllRequests, subscribeToAllRequests } from '@/services/requestService';
 import {
   getTodayManilaDate,
@@ -61,16 +63,18 @@ export default function AdminDashboardScreen() {
   const loadData = useCallback(
     async (options: { silent?: boolean } = {}) => {
       if (!options.silent) setLoading(true);
-      setErrorMessage(null);
       try {
         const [allReqs, slots] = await Promise.all([
-          listAllRequests({ limit: 200, ascending: true }),
+          listAllRequests({ limit: 300, ascending: true }),
           listPickupSlots({ fromDate: todayManila, toDate: todayManila }),
         ]);
         setRequests(allReqs);
         setTodaySlots(slots);
+        setErrorMessage(null);
       } catch (error) {
-        setErrorMessage(toServiceError(error, 'Unable to load barangay queue.').message);
+        if (!options.silent) {
+          setErrorMessage(toServiceError(error, 'Unable to load barangay queue.').message);
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -79,10 +83,24 @@ export default function AdminDashboardScreen() {
     [todayManila]
   );
 
+  const subscribeQueue = useCallback((notify: () => void) => {
+    const unsubReqs = subscribeToAllRequests(notify);
+    const unsubSlots = subscribeToPickupSlots(notify);
+    return () => {
+      unsubReqs();
+      unsubSlots();
+    };
+  }, []);
+
+  const { lastSyncedAt, markSynced } = useLiveSync({
+    onSync: () => loadData({ silent: true }),
+    subscribe: subscribeQueue,
+  });
+
   useEffect(() => {
     let active = true;
     void Promise.all([
-      listAllRequests({ limit: 200, ascending: true }),
+      listAllRequests({ limit: 300, ascending: true }),
       listPickupSlots({ fromDate: todayManila, toDate: todayManila }),
     ])
       .then(([allReqs, slots]) => {
@@ -90,6 +108,7 @@ export default function AdminDashboardScreen() {
         setRequests(allReqs);
         setTodaySlots(slots);
         setErrorMessage(null);
+        markSynced();
       })
       .catch((error) => {
         if (!active) return;
@@ -102,20 +121,7 @@ export default function AdminDashboardScreen() {
     return () => {
       active = false;
     };
-  }, [todayManila]);
-
-  useEffect(() => {
-    const unsubReqs = subscribeToAllRequests(() => {
-      void loadData({ silent: true });
-    });
-    const unsubSlots = subscribeToPickupSlots(() => {
-      void loadData({ silent: true });
-    });
-    return () => {
-      unsubReqs();
-      unsubSlots();
-    };
-  }, [loadData]);
+  }, [todayManila, markSynced]);
 
   const metrics = useMemo(() => {
     const counts: Record<QueueFilter, number> = {
@@ -160,8 +166,9 @@ export default function AdminDashboardScreen() {
       }
       if (!needle) return true;
       const haystacks = [
-        req.resident?.full_name ?? '',
-        req.resident?.contact_number ?? '',
+        req.resident?.full_name ?? req.resident_full_name ?? '',
+        req.resident?.contact_number ?? req.resident_contact_number ?? '',
+        req.resident?.address ?? req.resident_address ?? '',
         req.document_type?.name ?? '',
         req.purpose,
         req.id,
@@ -189,19 +196,22 @@ export default function AdminDashboardScreen() {
       <View className="mx-auto w-full max-w-6xl gap-6">
         {/* Page header */}
         <View className="flex-row flex-wrap items-center justify-between gap-4">
-          <View className="gap-1">
-            <Text className="text-2xl font-bold text-ink">Document Queue Overview</Text>
+          <View className="gap-1.5">
+            <View className="flex-row flex-wrap items-center gap-2.5">
+              <Text className="text-2xl font-bold text-ink">Document Queue Overview</Text>
+              <LiveStatusPill lastSyncedAt={lastSyncedAt} />
+            </View>
             <Text className="text-sm text-ink-muted">
-              {formatSlotDate(todayManila)} · Live updates enabled
+              {formatSlotDate(todayManila)} · Auto-refreshing queue &amp; slot capacity
             </Text>
           </View>
           <View className="flex-row flex-wrap items-center gap-2.5">
             <Button
-              label="Manage Schedules"
+              label="Customize Docs"
               variant="outline"
               size="sm"
-              icon="event-note"
-              onPress={() => router.push('/(admin)/schedules')}
+              icon="description"
+              onPress={() => router.push('/(admin)/documents')}
             />
             <Button
               label="Scan QR Pass"
@@ -420,6 +430,11 @@ export default function AdminDashboardScreen() {
               <View className="gap-3">
                 {filteredRequests.map((req) => {
                   const attachmentCount = req.attachments?.length ?? 0;
+                  const isDeletedAccount = Boolean(req.resident_account_deleted || !req.resident_id);
+                  const residentName =
+                    req.resident?.full_name ?? req.resident_full_name ?? 'Deleted Resident';
+                  const residentContact =
+                    req.resident?.contact_number ?? req.resident_contact_number ?? null;
                   return (
                     <Pressable
                       key={req.id}
@@ -471,10 +486,19 @@ export default function AdminDashboardScreen() {
                           ) : null}
                         </View>
 
-                        <Text className="text-sm font-medium text-ink">
-                          {req.resident?.full_name ?? 'Unknown Resident'}
-                          {req.resident?.contact_number ? ` · ${req.resident.contact_number}` : ''}
-                        </Text>
+                        <View className="flex-row flex-wrap items-center gap-2">
+                          <Text className="text-sm font-medium text-ink">
+                            {residentName}
+                            {residentContact ? ` · ${residentContact}` : ''}
+                          </Text>
+                          {isDeletedAccount ? (
+                            <View className="rounded-full border border-border-strong bg-surface px-2 py-0.5">
+                              <Text className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
+                                Deleted Account
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
 
                         <Text className="text-xs text-ink-muted" numberOfLines={1}>
                           Purpose: {req.purpose}
@@ -495,14 +519,24 @@ export default function AdminDashboardScreen() {
                           </View>
                           <View className="flex-row items-center gap-1">
                             <MaterialIcons
-                              name={req.pickup_slot ? 'event-available' : 'event-busy'}
+                              name={
+                                req.pickup_slot || req.estimated_pickup_date
+                                  ? 'event-available'
+                                  : 'schedule'
+                              }
                               size={14}
-                              color={req.pickup_slot ? colors.primary : colors.inkSubtle}
+                              color={
+                                req.pickup_slot || req.estimated_pickup_date
+                                  ? colors.primary
+                                  : colors.inkSubtle
+                              }
                             />
                             <Text className="text-xs text-ink-subtle">
                               {req.pickup_slot
                                 ? `${formatSlotDate(req.pickup_slot.slot_date)} (${formatTimeWindow(req.pickup_slot.time_window)})`
-                                : 'No slot booked'}
+                                : req.estimated_pickup_date
+                                  ? `Est. Pickup: ${formatSlotDate(req.estimated_pickup_date)}`
+                                  : 'Est. pickup pending'}
                             </Text>
                           </View>
                         </View>

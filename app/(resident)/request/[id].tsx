@@ -21,6 +21,10 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { GcashPaymentDetails } from '@/components/GcashPaymentDetails';
 import { GlassModal, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
+import {
+  InlineCameraCapture,
+  type CapturedCameraPhoto,
+} from '@/components/InlineCameraCapture';
 import { QrCodeMatrix } from '@/components/QrCodeMatrix';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -28,6 +32,7 @@ import { TextField } from '@/components/TextField';
 import {
   formatDateTime,
   formatFee,
+  formatProcessingTime,
   formatSlotDate,
   formatTimeWindow,
   getPaymentStatusLabel,
@@ -114,6 +119,7 @@ export default function RequestDetailScreen() {
 
   // Attachment busy states
   const [busyDocType, setBusyDocType] = useState<string | null>(null);
+  const [cameraDocType, setCameraDocType] = useState<string | null>(null);
   const [viewingAttachmentId, setViewingAttachmentId] = useState<string | null>(null);
 
   // Payment controls
@@ -470,6 +476,36 @@ export default function RequestDetailScreen() {
     }
   }
 
+  async function handleCaptureForDocType(docTypeKey: string, photo: CapturedCameraPhoto) {
+    if (!request) return;
+    setCameraDocType(null);
+    setBusyDocType(docTypeKey);
+    setActionMessage(null);
+    try {
+      const body: UploadableFileBody = photo.webFile
+        ? photo.webFile
+        : await (await fetch(photo.uri)).arrayBuffer();
+
+      await uploadRequirementAttachment({
+        requestId: request.id,
+        docType: docTypeKey,
+        file: body,
+        fileName: photo.fileName,
+        contentType: photo.contentType,
+      });
+
+      await loadRequest({ silent: true });
+      setActionMessage({ tone: 'success', text: 'Photo uploaded successfully.' });
+    } catch (error) {
+      setActionMessage({
+        tone: 'error',
+        text: toServiceError(error, 'Unable to upload captured photo.').message,
+      });
+    } finally {
+      setBusyDocType(null);
+    }
+  }
+
   async function handleDeleteAttachment(attachment: RequestAttachment) {
     setBusyDocType(attachment.doc_type);
     setActionMessage(null);
@@ -487,13 +523,14 @@ export default function RequestDetailScreen() {
     }
   }
 
-  const canBookSlot =
-    request?.status === 'pending' ||
-    request?.status === 'reviewing' ||
-    request?.status === 'ready';
-
   const isPending = request?.status === 'pending';
   const activeStep = request ? getStepIndex(request.status) : 0;
+  const effectiveFee = request ? request.payment_amount || (request.document_type?.fee ?? 0) : 0;
+  const effectiveRequiredDocs =
+    request?.required_docs_snapshot ?? request?.document_type?.required_docs ?? [];
+  const showLegacySlotControls =
+    Boolean(request?.pickup_slot) &&
+    (request?.status === 'pending' || request?.status === 'reviewing' || request?.status === 'ready');
 
   const sections = request
     ? {
@@ -506,7 +543,7 @@ export default function RequestDetailScreen() {
                       {request.document_type?.name ?? 'Barangay Document'}
                     </Text>
                     <Text className="text-xs font-medium text-ink-subtle">
-                      Fee: {formatFee(request.document_type?.fee ?? 0)} · Submitted{' '}
+                      Fee: {formatFee(effectiveFee)} · Submitted{' '}
                       {formatDateTime(request.created_at)}
                     </Text>
                   </View>
@@ -557,15 +594,17 @@ export default function RequestDetailScreen() {
                     <View className="flex-row justify-between gap-2">
                       <Text className="text-xs text-ink-subtle">Fee Due at Counter</Text>
                       <Text className="text-xs font-bold text-primary">
-                        {formatFee(request.document_type?.fee ?? 0)}
+                        {formatFee(effectiveFee)}
                       </Text>
                     </View>
                     <View className="flex-row justify-between gap-2">
-                      <Text className="text-xs text-ink-subtle">Scheduled Pickup</Text>
+                      <Text className="text-xs text-ink-subtle">Estimated Pickup</Text>
                       <Text className="text-xs font-semibold text-ink">
                         {request.pickup_slot
                           ? `${formatSlotDate(request.pickup_slot.slot_date)} · ${formatTimeWindow(request.pickup_slot.time_window)}`
-                          : 'Not yet booked'}
+                          : request.estimated_pickup_date
+                            ? formatSlotDate(request.estimated_pickup_date)
+                            : 'Ready to claim'}
                       </Text>
                     </View>
                     <View className="flex-row justify-between gap-2 border-t border-border pt-2">
@@ -648,13 +687,13 @@ export default function RequestDetailScreen() {
         ),
         scheduleAndPayment: (
           <>
-            {/* Pickup Slot */}
+            {/* Estimated Pickup Date */}
             <Card
-              title="Pickup Schedule"
+              title="Estimated Pickup Date"
               rightSlot={
-                canBookSlot ? (
+                showLegacySlotControls ? (
                   <Button
-                    label={slotPickerOpen ? 'Close' : request.pickup_slot ? 'Change Slot' : 'Book Slot'}
+                    label={slotPickerOpen ? 'Close' : 'Change Slot'}
                     variant="secondary"
                     size="sm"
                     onPress={() => void handleOpenSlotPicker()}
@@ -663,25 +702,43 @@ export default function RequestDetailScreen() {
               }
             >
               <View className="gap-3">
+                {request.estimated_pickup_date ? (
+                  <View className="flex-row items-center gap-3 rounded-xl border border-primary-200 bg-primary-50 p-3.5">
+                    <MaterialIcons name="event-available" size={24} color={colors.primary} />
+                    <View className="flex-1 gap-0.5">
+                      <Text className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                        Automatically Calculated Pickup Date
+                      </Text>
+                      <Text className="text-base font-extrabold text-ink">
+                        {formatSlotDate(request.estimated_pickup_date)}
+                      </Text>
+                      <Text className="text-xs text-ink-muted">
+                        Based on {formatProcessingTime(request.processing_days_snapshot)} processing
+                        time
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+
                 {request.pickup_slot ? (
                   <View className="flex-row items-center gap-3 rounded-lg border border-border bg-surface-muted p-3.5">
-                    <MaterialIcons name="event-available" size={22} color={colors.primary} />
+                    <MaterialIcons name="schedule" size={20} color={colors.primary} />
                     <View className="flex-1">
                       <Text className="text-sm font-bold text-ink">
-                        {formatSlotDate(request.pickup_slot.slot_date)}
+                        Booked Slot: {formatSlotDate(request.pickup_slot.slot_date)}
                       </Text>
                       <Text className="text-xs text-ink-muted">
                         {formatTimeWindow(request.pickup_slot.time_window)}
                       </Text>
                     </View>
                   </View>
-                ) : (
+                ) : !request.estimated_pickup_date ? (
                   <Text className="text-sm text-ink-muted">
                     {request.status === 'rejected'
-                      ? 'Pickup slot was released when this request was rejected.'
-                      : 'No pickup slot booked yet. Reserve a counter window so you can claim without waiting.'}
+                      ? 'This request was rejected.'
+                      : 'We will notify you with your QR Pickup Pass once your document is ready.'}
                   </Text>
-                )}
+                ) : null}
 
                 {slotPickerOpen ? (
                   <View className="gap-3 border-t border-border pt-3">
@@ -973,8 +1030,9 @@ export default function RequestDetailScreen() {
               }
             >
               <View className="gap-3">
-                {(request.document_type?.required_docs ?? []).map((spec) => {
+                {effectiveRequiredDocs.map((spec) => {
                   const files = attachmentsByDocType.get(spec.key) ?? [];
+                  const isCameraOpen = cameraDocType === spec.key;
                   return (
                     <View
                       key={spec.key}
@@ -1027,14 +1085,38 @@ export default function RequestDetailScreen() {
                       ))}
 
                       {isPending && files.length === 0 ? (
-                        <Button
-                          label="Upload File"
-                          icon="upload-file"
-                          variant="outline"
-                          size="sm"
-                          loading={busyDocType === spec.key}
-                          onPress={() => void handleUploadForDocType(spec.key)}
-                        />
+                        isCameraOpen ? (
+                          <InlineCameraCapture
+                            label={spec.label}
+                            onCapture={(photo) => void handleCaptureForDocType(spec.key, photo)}
+                            onClose={() => setCameraDocType(null)}
+                          />
+                        ) : (
+                          <View className="flex-row flex-wrap gap-2">
+                            <View className="min-w-[130px] flex-1">
+                              <Button
+                                label="Take Photo"
+                                icon="photo-camera"
+                                variant="primary"
+                                size="sm"
+                                loading={busyDocType === spec.key}
+                                onPress={() => setCameraDocType(spec.key)}
+                                fullWidth
+                              />
+                            </View>
+                            <View className="min-w-[130px] flex-1">
+                              <Button
+                                label="Upload File"
+                                icon="upload-file"
+                                variant="outline"
+                                size="sm"
+                                loading={busyDocType === spec.key}
+                                onPress={() => void handleUploadForDocType(spec.key)}
+                                fullWidth
+                              />
+                            </View>
+                          </View>
+                        )
                       ) : null}
                     </View>
                   );

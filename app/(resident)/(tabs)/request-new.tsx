@@ -3,6 +3,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -23,23 +24,27 @@ import {
   GlassSurface,
   useGlassCanvasStyle,
 } from '@/components/GlassSurface';
-import { Banner, LoadingState } from '@/components/StateView';
+import {
+  InlineCameraCapture,
+  type CapturedCameraPhoto,
+} from '@/components/InlineCameraCapture';
+import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { TextField } from '@/components/TextField';
-import { formatFee, formatSlotDate, formatTimeWindow } from '@/constants/format';
+import {
+  calculateEstimatedPickupDate,
+  formatFee,
+  formatProcessingTime,
+  formatSlotDate,
+} from '@/constants/format';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { getBarangayById } from '@/services/barangayService';
 import {
-  createRequest,
-  listDocumentTypes,
-  submitGcashPayment,
-} from '@/services/requestService';
-import {
-  bookPickupSlot,
-  listPickupSlots,
-  subscribeToPickupSlots,
-} from '@/services/scheduleService';
+  listAvailableDocumentsForResident,
+  subscribeToBarangayCatalog,
+} from '@/services/barangayCatalogService';
+import { getBarangayById, openBarangayHallInMaps } from '@/services/barangayService';
+import { createRequest, submitGcashPayment } from '@/services/requestService';
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
   MAX_ATTACHMENT_BYTES,
@@ -50,10 +55,9 @@ import {
 import { ServiceError, toServiceError } from '@/services/supabase';
 import type {
   Barangay,
-  DocumentType,
+  EffectiveDocumentType,
   PaymentMethod,
   PaymentTiming,
-  PickupSlot,
 } from '@/types/database';
 
 interface SelectedUpload {
@@ -66,9 +70,10 @@ interface SelectedUpload {
 }
 
 const PURPOSE_SUGGESTIONS = [
-  'Local employment requirement',
+  'Local job / employment requirement',
   'Bank account or loan application',
   'Medical or hospital assistance',
+  'Senior citizen or social welfare assistance',
   'Scholarship or school enrollment',
   'Business permit application / renewal',
 ];
@@ -106,15 +111,16 @@ export default function NewRequestScreen() {
   const barangayId = profile?.barangay_id ?? null;
 
   const [barangay, setBarangay] = useState<Barangay | null>(null);
-  const [documentTypes, setDocumentTypes] = useState<DocumentType[]>([]);
-  const [slots, setSlots] = useState<PickupSlot[]>([]);
+  const [documentTypes, setDocumentTypes] = useState<EffectiveDocumentType[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedDocTypeId, setSelectedDocTypeId] = useState<string | null>(null);
   const [purpose, setPurpose] = useState('');
   const [uploads, setUploads] = useState<Record<string, SelectedUpload>>({});
-  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+
+  // In-page camera target: either a requirement `key`, `'payment_proof'`, or `null`.
+  const [activeCameraTarget, setActiveCameraTarget] = useState<string | null>(null);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [paymentTiming, setPaymentTiming] = useState<PaymentTiming>('pay_on_pickup');
@@ -125,45 +131,41 @@ export default function NewRequestScreen() {
   const [submitProgress, setSubmitProgress] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fetchInitialData = useCallback(async () => {
+  const fetchDocuments = useCallback(async () => {
     try {
-      const [types, availableSlots] = await Promise.all([
-        listDocumentTypes(),
-        listPickupSlots({ upcomingOnly: true, onlyAvailable: true }),
-      ]);
+      const types = await listAvailableDocumentsForResident(barangayId);
       setDocumentTypes(types);
-      setSlots(availableSlots);
-      setSelectedDocTypeId((current) => current ?? types[0]?.id ?? null);
+      setSelectedDocTypeId((current) =>
+        current && types.some((t) => t.id === current) ? current : (types[0]?.id ?? null)
+      );
       setLoadError(null);
     } catch (error) {
-      setLoadError(toServiceError(error, 'Unable to load request options.').message);
+      setLoadError(toServiceError(error, 'Unable to load available documents.').message);
     } finally {
       setLoadingData(false);
     }
-  }, []);
+  }, [barangayId]);
 
   const loadInitialData = useCallback(async () => {
     setLoadingData(true);
     setLoadError(null);
-    await fetchInitialData();
-  }, [fetchInitialData]);
+    await fetchDocuments();
+  }, [fetchDocuments]);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      listDocumentTypes(),
-      listPickupSlots({ upcomingOnly: true, onlyAvailable: true }),
-    ])
-      .then(([types, availableSlots]) => {
+    void listAvailableDocumentsForResident(barangayId)
+      .then((types) => {
         if (!active) return;
         setDocumentTypes(types);
-        setSlots(availableSlots);
-        setSelectedDocTypeId((current) => current ?? types[0]?.id ?? null);
+        setSelectedDocTypeId((current) =>
+          current && types.some((t) => t.id === current) ? current : (types[0]?.id ?? null)
+        );
         setLoadError(null);
       })
       .catch((error) => {
         if (!active) return;
-        setLoadError(toServiceError(error, 'Unable to load request options.').message);
+        setLoadError(toServiceError(error, 'Unable to load available documents.').message);
       })
       .finally(() => {
         if (active) setLoadingData(false);
@@ -171,7 +173,14 @@ export default function NewRequestScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [barangayId]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToBarangayCatalog(barangayId, () => {
+      void fetchDocuments();
+    });
+    return unsubscribe;
+  }, [barangayId, fetchDocuments]);
 
   useEffect(() => {
     if (!barangayId) return;
@@ -186,51 +195,39 @@ export default function NewRequestScreen() {
     };
   }, [barangayId]);
 
-  useEffect(() => {
-    const unsubscribe = subscribeToPickupSlots(() => {
-      void listPickupSlots({ upcomingOnly: true, onlyAvailable: true })
-        .then((latest) => {
-          setSlots(latest);
-          setSelectedSlotId((current) =>
-            current && latest.some((s) => s.id === current) ? current : null
-          );
-        })
-        .catch(() => {});
-    });
-    return unsubscribe;
-  }, []);
-
   const selectedDocType = useMemo(
     () => documentTypes.find((item) => item.id === selectedDocTypeId) ?? null,
     [documentTypes, selectedDocTypeId]
   );
 
-  const slotsByDate = useMemo(() => {
-    const grouped: { date: string; items: PickupSlot[] }[] = [];
-    const byDate = new Map<string, PickupSlot[]>();
-    for (const slot of slots) {
-      const existing = byDate.get(slot.slot_date);
-      if (existing) {
-        existing.push(slot);
-      } else {
-        const list = [slot];
-        byDate.set(slot.slot_date, list);
-        grouped.push({ date: slot.slot_date, items: list });
-      }
-    }
-    return grouped;
-  }, [slots]);
+  const estimatedPickupDate = useMemo(
+    () =>
+      selectedDocType ? calculateEstimatedPickupDate(selectedDocType.processingDays) : null,
+    [selectedDocType]
+  );
 
   function handleSelectDocType(id: string) {
     if (id === selectedDocTypeId) return;
     setSelectedDocTypeId(id);
-    // Clear previously picked files since required_docs keys differ per document type.
-    setUploads({});
+    setActiveCameraTarget(null);
+    // Keep already-attached requirements whose keys are also required by the newly selected doc!
+    const nextDoc = documentTypes.find((d) => d.id === id);
+    const allowedKeys = new Set((nextDoc?.requiredDocs ?? []).map((r) => r.key));
+    setUploads((prev) => {
+      const preserved: Record<string, SelectedUpload> = {};
+      for (const [key, value] of Object.entries(prev)) {
+        if (allowedKeys.has(key)) {
+          preserved[key] = value;
+        }
+      }
+      return preserved;
+    });
     setFormError(null);
   }
 
   async function handlePickFile(docTypeKey: string) {
     setFormError(null);
+    setActiveCameraTarget(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: [...ALLOWED_ATTACHMENT_MIME_TYPES],
@@ -244,13 +241,13 @@ export default function NewRequestScreen() {
 
       const mimeType = inferMimeType(asset);
       if (!(ALLOWED_ATTACHMENT_MIME_TYPES as readonly string[]).includes(mimeType)) {
-        setFormError('Only JPEG, PNG, WebP images and PDF files are accepted.');
+        setFormError('Please select a photo (JPG, PNG, WebP) or a PDF file.');
         return;
       }
 
       const sizeBytes = asset.size ?? asset.file?.size ?? 0;
       if (sizeBytes > MAX_ATTACHMENT_BYTES) {
-        setFormError('Selected file exceeds the 5 MB upload limit.');
+        setFormError('That file is too large. Please choose a file smaller than 5 MB.');
         return;
       }
 
@@ -270,6 +267,22 @@ export default function NewRequestScreen() {
     }
   }
 
+  function handleCameraCaptureForRequirement(docTypeKey: string, photo: CapturedCameraPhoto) {
+    setFormError(null);
+    setUploads((prev) => ({
+      ...prev,
+      [docTypeKey]: {
+        docType: docTypeKey,
+        fileName: photo.fileName,
+        contentType: photo.contentType,
+        sizeBytes: photo.sizeBytes,
+        uri: photo.uri,
+        webFile: photo.webFile,
+      },
+    }));
+    setActiveCameraTarget(null);
+  }
+
   function handleRemoveFile(docTypeKey: string) {
     setUploads((prev) => {
       const next = { ...prev };
@@ -280,6 +293,7 @@ export default function NewRequestScreen() {
 
   async function handlePickPaymentProof() {
     setFormError(null);
+    setActiveCameraTarget(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: [...ALLOWED_ATTACHMENT_MIME_TYPES],
@@ -293,13 +307,13 @@ export default function NewRequestScreen() {
 
       const mimeType = inferMimeType(asset);
       if (!(ALLOWED_ATTACHMENT_MIME_TYPES as readonly string[]).includes(mimeType)) {
-        setFormError('Only JPEG, PNG, WebP images and PDF files are accepted.');
+        setFormError('Please select a photo (JPG, PNG, WebP) or PDF of your GCash receipt.');
         return;
       }
 
       const sizeBytes = asset.size ?? asset.file?.size ?? 0;
       if (sizeBytes > MAX_ATTACHMENT_BYTES) {
-        setFormError('Selected receipt exceeds the 5 MB upload limit.');
+        setFormError('Selected receipt is too large (max 5 MB).');
         return;
       }
 
@@ -316,39 +330,57 @@ export default function NewRequestScreen() {
     }
   }
 
+  function handleCameraCaptureForReceipt(photo: CapturedCameraPhoto) {
+    setFormError(null);
+    setPaymentProof({
+      docType: 'payment_proof',
+      fileName: photo.fileName,
+      contentType: photo.contentType,
+      sizeBytes: photo.sizeBytes,
+      uri: photo.uri,
+      webFile: photo.webFile,
+    });
+    setActiveCameraTarget(null);
+  }
+
   async function handleSubmit() {
     setFormError(null);
 
     if (!selectedDocType) {
-      setFormError('Please select a barangay document type.');
+      setFormError('Step 1: Please choose the document you need.');
       return;
     }
 
     const trimmedPurpose = purpose.trim();
     if (trimmedPurpose.length < 3 || trimmedPurpose.length > 500) {
-      setFormError('Please enter a purpose between 3 and 500 characters.');
+      setFormError('Step 2: Please write or tap why you need this document (at least 3 characters).');
       return;
     }
 
-    const requiredDocs = selectedDocType.required_docs ?? [];
+    const requiredDocs = selectedDocType.requiredDocs ?? [];
     const missingDocs = requiredDocs.filter((doc) => !uploads[doc.key]);
     if (missingDocs.length > 0) {
       setFormError(
-        `Please attach all required documents: ${missingDocs.map((d) => d.label).join(', ')}.`
+        `Step 3: Please take a photo or attach: ${missingDocs.map((d) => d.label).join(', ')}.`
       );
       return;
     }
 
     const isPayingGcashNow =
       selectedDocType.fee > 0 && paymentMethod === 'gcash' && paymentTiming === 'pay_now';
-    const hasPartialGcashInput = isPayingGcashNow && (Boolean(paymentProof) || gcashRef.trim().length > 0);
+    const hasPartialGcashInput =
+      isPayingGcashNow && (Boolean(paymentProof) || gcashRef.trim().length > 0);
     if (hasPartialGcashInput) {
       if (gcashRef.trim().length < 6) {
-        setFormError('Enter a valid GCash reference number (at least 6 characters) or clear the receipt to pay later.');
+        setFormError(
+          'Step 4: Enter your GCash reference number (at least 6 characters) or remove the receipt to pay later.'
+        );
         return;
       }
       if (!paymentProof) {
-        setFormError('Please attach your GCash receipt screenshot or clear the reference number to pay later.');
+        setFormError(
+          'Step 4: Attach or take a photo of your GCash receipt, or clear the reference number to pay later.'
+        );
         return;
       }
     }
@@ -357,7 +389,7 @@ export default function NewRequestScreen() {
     let createdId: string | null = null;
 
     try {
-      setSubmitProgress('Creating document request...');
+      setSubmitProgress('Sending your request to the barangay...');
       const created = await createRequest({
         documentTypeId: selectedDocType.id,
         purpose: trimmedPurpose,
@@ -373,7 +405,7 @@ export default function NewRequestScreen() {
         const picked = uploads[spec.key];
         if (!picked) continue;
 
-        setSubmitProgress(`Uploading ${spec.label} (${i + 1}/${requiredDocs.length})...`);
+        setSubmitProgress(`Uploading ${spec.label} (${i + 1} of ${requiredDocs.length})...`);
         const fileBody = await readUploadBody(picked);
         await uploadRequirementAttachment({
           requestId: created.id,
@@ -384,13 +416,8 @@ export default function NewRequestScreen() {
         });
       }
 
-      if (selectedSlotId) {
-        setSubmitProgress('Reserving pickup slot...');
-        await bookPickupSlot(created.id, selectedSlotId);
-      }
-
       if (isPayingGcashNow && paymentProof && gcashRef.trim().length >= 6) {
-        setSubmitProgress('Submitting GCash payment proof...');
+        setSubmitProgress('Sending your GCash receipt...');
         const proofBody = await readUploadBody(paymentProof);
         const proofPath = await uploadPaymentProofFile({
           requestId: created.id,
@@ -401,12 +428,11 @@ export default function NewRequestScreen() {
         await submitGcashPayment(created.id, gcashRef.trim(), proofPath);
       }
 
-      // Reset form and open the new request tracker.
       setPurpose('');
       setUploads({});
-      setSelectedSlotId(null);
       setGcashRef('');
       setPaymentProof(null);
+      setActiveCameraTarget(null);
       router.push({
         pathname: '/(resident)/request/[id]',
         params: { id: created.id },
@@ -418,8 +444,6 @@ export default function NewRequestScreen() {
           : toServiceError(error, 'Unable to complete your request.').message;
 
       if (createdId) {
-        // Request already exists; navigate to its detail page so the resident can
-        // finish uploading or booking without creating a duplicate request.
         router.push({
           pathname: '/(resident)/request/[id]',
           params: { id: createdId, notice: friendly },
@@ -433,399 +457,583 @@ export default function NewRequestScreen() {
     }
   }
 
-  const selectedSlot = slots.find((slot) => slot.id === selectedSlotId) ?? null;
-  const requiredCount = selectedDocType?.required_docs.length ?? 0;
+  const requiredCount = selectedDocType?.requiredDocs.length ?? 0;
   const uploadedCount = selectedDocType
-    ? selectedDocType.required_docs.filter((spec) => Boolean(uploads[spec.key])).length
+    ? selectedDocType.requiredDocs.filter((spec) => Boolean(uploads[spec.key])).length
     : 0;
+
+  const stepStatus = [
+    { num: '1', label: 'Document', done: Boolean(selectedDocType) },
+    { num: '2', label: 'Purpose', done: purpose.trim().length >= 3 },
+    {
+      num: '3',
+      label: 'Requirements',
+      done: Boolean(selectedDocType) && uploadedCount >= requiredCount,
+    },
+    { num: '4', label: 'Payment', done: Boolean(selectedDocType) },
+    { num: '5', label: 'Pickup Date', done: Boolean(estimatedPickupDate) },
+  ];
+
+  const barangayDisplayName = barangay?.name ?? profile?.barangay_name ?? 'Your Barangay';
 
   const step1Card = (
     <Card
-      title="1. Select Document"
-      subtitle="Choose the barangay certificate or clearance you need."
+      title="Step 1: Choose Your Document"
+      subtitle={`Tap the certificate or clearance you need from ${barangayDisplayName}.`}
     >
-      <View className={isDesktop ? 'flex-row flex-wrap gap-3' : 'gap-3'}>
-        {documentTypes.map((doc) => {
-          const selected = doc.id === selectedDocTypeId;
-          return (
-            <Pressable
-              key={doc.id}
-              onPress={() => handleSelectDocType(doc.id)}
-              disabled={submitting}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              style={[
-                isDesktop ? { flexBasis: '48%', flexGrow: 1 } : undefined,
-                getNestedGlassTileStyle(isDark, selected),
-              ]}
-              className="gap-1.5 rounded-xl border p-4"
-            >
-              <View className="flex-row items-center justify-between gap-2">
-                <View className="flex-1 flex-row items-center gap-2">
-                  <MaterialIcons
-                    name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
-                    size={20}
-                    color={selected ? colors.primary : colors.inkSubtle}
-                  />
-                  <Text className="flex-1 text-base font-bold text-ink">{doc.name}</Text>
+      {documentTypes.length === 0 ? (
+        <EmptyState
+          icon="description"
+          title="No documents available right now"
+          description="Your barangay office has not enabled any document types yet. Please check again later or contact your Barangay Hall."
+        />
+      ) : (
+        <View className={isDesktop ? 'flex-row flex-wrap gap-3.5' : 'gap-3.5'}>
+          {documentTypes.map((doc) => {
+            const selected = doc.id === selectedDocTypeId;
+            return (
+              <Pressable
+                key={doc.id}
+                onPress={() => handleSelectDocType(doc.id)}
+                disabled={submitting}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                style={[
+                  isDesktop ? { flexBasis: '48%', flexGrow: 1 } : undefined,
+                  getNestedGlassTileStyle(isDark, selected),
+                ]}
+                className="gap-2.5 rounded-2xl border-2 p-4"
+              >
+                <View className="flex-row items-start justify-between gap-2.5">
+                  <View className="flex-1 flex-row items-start gap-2.5">
+                    <MaterialIcons
+                      name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                      size={24}
+                      color={selected ? colors.primary : colors.inkSubtle}
+                      style={{ marginTop: 1 }}
+                    />
+                    <Text className="flex-1 text-lg font-bold leading-6 text-ink">{doc.name}</Text>
+                  </View>
+                  <View className="rounded-full border border-primary-200 bg-primary-50 px-3 py-1">
+                    <Text className="text-sm font-extrabold text-primary">
+                      {formatFee(doc.fee)}
+                    </Text>
+                  </View>
                 </View>
-                <View
-                  style={getNestedGlassTileStyle(isDark, false)}
-                  className="rounded-full border px-2.5 py-0.5"
-                >
-                  <Text className="text-xs font-bold text-primary">
-                    {formatFee(doc.fee)}
-                  </Text>
+
+                {doc.description ? (
+                  <Text className="pl-8 text-sm leading-5 text-ink-muted">{doc.description}</Text>
+                ) : null}
+
+                <View className="flex-row flex-wrap items-center gap-2 pl-8 pt-0.5">
+                  <View className="flex-row items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1">
+                    <MaterialIcons name="schedule" size={14} color={colors.primary} />
+                    <Text className="text-xs font-bold text-ink">
+                      {formatProcessingTime(doc.processingDays)}
+                    </Text>
+                  </View>
+                  <View className="flex-row items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1">
+                    <MaterialIcons name="checklist" size={14} color={colors.inkMuted} />
+                    <Text className="text-xs font-semibold text-ink-muted">
+                      {doc.requiredDocs.length}{' '}
+                      {doc.requiredDocs.length === 1 ? 'requirement' : 'requirements'}
+                    </Text>
+                  </View>
                 </View>
-              </View>
-              {doc.description ? (
-                <Text className="pl-7 text-xs leading-5 text-ink-muted">
-                  {doc.description}
-                </Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
     </Card>
   );
 
   const step2And3Section = (
     <>
+      {/* Step 2: State Purpose (kept intact with bigger elderly-friendly chips) */}
+      <Card
+        title="Step 2: State Purpose"
+        subtitle="Tell the barangay office where you will use this document, or tap a common reason below."
+      >
+        <View className="gap-3.5">
+          <TextField
+            label="Purpose of request"
+            value={purpose}
+            onChangeText={setPurpose}
+            placeholder="Example: For job application, hospital help, or bank account"
+            multiline
+            numberOfLines={3}
+            maxLength={500}
+            editable={!submitting}
+            required
+          />
+          <View className="gap-2">
+            <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+              Quick choices (tap to fill):
+            </Text>
+            <View className="flex-row flex-wrap gap-2">
+              {PURPOSE_SUGGESTIONS.map((suggestion) => {
+                const isSelected = purpose.trim() === suggestion;
+                return (
+                  <Pressable
+                    key={suggestion}
+                    onPress={() => setPurpose(suggestion)}
+                    disabled={submitting}
+                    style={getNestedGlassTileStyle(isDark, isSelected)}
+                    className="min-h-[40px] justify-center rounded-full border px-3.5 py-2"
+                  >
+                    <Text
+                      className={`text-sm font-semibold ${
+                        isSelected ? 'text-primary' : 'text-ink-muted'
+                      }`}
+                    >
+                      {suggestion}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </Card>
 
-              {/* Step 2: Purpose */}
-              <Card
-                title="2. State Purpose"
-                subtitle="Let barangay staff know where the document will be used."
-              >
-                <View className="gap-3">
-                  <TextField
-                    label="Purpose of request"
-                    value={purpose}
-                    onChangeText={setPurpose}
-                    placeholder="e.g. Local employment requirement for ABC Company"
-                    multiline
-                    numberOfLines={3}
-                    maxLength={500}
-                    editable={!submitting}
-                    required
-                  />
-                  <View className="flex-row flex-wrap gap-2">
-                    {PURPOSE_SUGGESTIONS.map((suggestion) => (
-                      <Pressable
-                        key={suggestion}
-                        onPress={() => setPurpose(suggestion)}
-                        disabled={submitting}
-                        style={getNestedGlassTileStyle(isDark, false)}
-                        className="rounded-full border px-3 py-1.5"
-                      >
-                        <Text className="text-xs font-medium text-ink-muted">{suggestion}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              </Card>
+      {/* Step 3: Upload or Photograph Requirements */}
+      {selectedDocType ? (
+        <Card
+          title="Step 3: Upload Requirements"
+          subtitle="Use your camera right here to take a clear photo, or choose a file from your device."
+        >
+          <View className="gap-4">
+            {selectedDocType.requiredDocs.length === 0 ? (
+              <Banner
+                tone="success"
+                message="No extra IDs or documents need to be uploaded for this request."
+              />
+            ) : (
+              selectedDocType.requiredDocs.map((spec, index) => {
+                const picked = uploads[spec.key];
+                const isCameraOpen = activeCameraTarget === spec.key;
+                const isImage = Boolean(picked && picked.contentType !== 'application/pdf');
 
-              {/* Step 3: Required Documents */}
-              {selectedDocType ? (
-                <Card
-                  title="3. Upload Requirements"
-                  subtitle="Accepted: JPG, PNG, WebP, or PDF (max 5 MB per file)."
-                >
-                  <View className="gap-3">
-                    {selectedDocType.required_docs.map((spec) => {
-                      const picked = uploads[spec.key];
-                      return (
-                        <View
-                          key={spec.key}
-                          className="gap-2.5 rounded-lg border border-border bg-surface-muted p-4"
-                        >
-                          <View className="flex-row items-start justify-between gap-2">
-                            <View className="flex-1 gap-0.5">
-                              <Text className="text-sm font-bold text-ink">{spec.label}</Text>
-                              <Text className="text-xs leading-4 text-ink-muted">
-                                {spec.description}
-                              </Text>
-                            </View>
+                return (
+                  <View
+                    key={spec.key}
+                    className="gap-3 rounded-2xl border border-border-strong bg-surface-muted p-4"
+                  >
+                    <View className="flex-row items-start justify-between gap-2.5">
+                      <View className="flex-1 gap-1">
+                        <View className="flex-row items-center gap-2">
+                          <View
+                            className={`h-6 w-6 items-center justify-center rounded-full ${
+                              picked ? 'bg-emerald-600' : 'bg-primary'
+                            }`}
+                          >
                             {picked ? (
-                              <MaterialIcons name="check-circle" size={20} color={colors.success} />
+                              <MaterialIcons name="check" size={15} color="#FFFFFF" />
+                            ) : (
+                              <Text className="text-xs font-extrabold text-white">{index + 1}</Text>
+                            )}
+                          </View>
+                          <Text className="flex-1 text-base font-bold text-ink">
+                            {spec.label}
+                          </Text>
+                        </View>
+                        {spec.description ? (
+                          <Text className="pl-8 text-sm leading-5 text-ink-muted">
+                            {spec.description}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {picked ? (
+                        <View className="rounded-full bg-emerald-100 px-2.5 py-1 dark:bg-emerald-950">
+                          <Text className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                            Ready
+                          </Text>
+                        </View>
+                      ) : (
+                        <View className="rounded-full bg-amber-100 px-2.5 py-1 dark:bg-amber-950">
+                          <Text className="text-xs font-bold text-amber-900 dark:text-amber-300">
+                            Needed
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+
+                    {/* In-page live camera capture */}
+                    {isCameraOpen ? (
+                      <InlineCameraCapture
+                        label={spec.label}
+                        onCapture={(photo) => handleCameraCaptureForRequirement(spec.key, photo)}
+                        onClose={() => setActiveCameraTarget(null)}
+                      />
+                    ) : picked ? (
+                      <View className="gap-3 rounded-xl border border-emerald-300 bg-surface p-3 dark:border-emerald-800">
+                        {isImage ? (
+                          <View className="overflow-hidden rounded-lg border border-border bg-surface-muted">
+                            <Image
+                              source={{ uri: picked.uri }}
+                              resizeMode="contain"
+                              style={{ width: '100%', height: 180 }}
+                              accessibilityLabel={`Attached photo for ${spec.label}`}
+                            />
+                          </View>
+                        ) : null}
+
+                        <View className="flex-row items-center gap-2.5">
+                          <MaterialIcons
+                            name={
+                              picked.contentType === 'application/pdf'
+                                ? 'picture-as-pdf'
+                                : 'check-circle'
+                            }
+                            size={20}
+                            color={colors.success}
+                          />
+                          <View className="flex-1">
+                            <Text className="text-sm font-semibold text-ink" numberOfLines={1}>
+                              {picked.fileName}
+                            </Text>
+                            {picked.sizeBytes > 0 ? (
+                              <Text className="text-xs text-ink-subtle">
+                                {formatBytes(picked.sizeBytes)}
+                              </Text>
                             ) : null}
                           </View>
-
-                          {picked ? (
-                            <View className="flex-row items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-                              <View className="flex-1 flex-row items-center gap-2">
-                                <MaterialIcons
-                                  name={
-                                    picked.contentType === 'application/pdf'
-                                      ? 'picture-as-pdf'
-                                      : 'image'
-                                  }
-                                  size={18}
-                                  color={colors.primary}
-                                />
-                                <View className="flex-1">
-                                  <Text className="text-xs font-semibold text-ink" numberOfLines={1}>
-                                    {picked.fileName}
-                                  </Text>
-                                  {picked.sizeBytes > 0 ? (
-                                    <Text className="text-[11px] text-ink-subtle">
-                                      {formatBytes(picked.sizeBytes)}
-                                    </Text>
-                                  ) : null}
-                                </View>
-                              </View>
-                              <View className="flex-row items-center gap-1">
-                                <Pressable
-                                  onPress={() => void handlePickFile(spec.key)}
-                                  disabled={submitting}
-                                  className="px-2 py-1"
-                                >
-                                  <Text className="text-xs font-semibold text-primary">Replace</Text>
-                                </Pressable>
-                                <Pressable
-                                  onPress={() => handleRemoveFile(spec.key)}
-                                  disabled={submitting}
-                                  accessibilityLabel={`Remove ${spec.label}`}
-                                  className="p-1"
-                                >
-                                  <MaterialIcons name="close" size={18} color={colors.inkSubtle} />
-                                </Pressable>
-                              </View>
-                            </View>
-                          ) : (
-                            <Button
-                              label="Choose File"
-                              icon="upload-file"
-                              variant="outline"
-                              size="sm"
-                              disabled={submitting}
-                              onPress={() => void handlePickFile(spec.key)}
-                            />
-                          )}
                         </View>
-                      );
-                    })}
 
-                    <Text className="text-xs leading-4 text-ink-subtle">
-                      Privacy notice (RA 10173): Uploaded IDs are stored in a private bucket,
-                      accessible only to authorized barangay staff via 60-second signed links, and
-                      purged 30 days after request completion.
-                    </Text>
+                        <View className="flex-row flex-wrap gap-2">
+                          <Button
+                            label="Retake Photo"
+                            icon="photo-camera"
+                            variant="outline"
+                            size="sm"
+                            disabled={submitting}
+                            onPress={() => setActiveCameraTarget(spec.key)}
+                          />
+                          <Button
+                            label="Change File"
+                            icon="upload-file"
+                            variant="outline"
+                            size="sm"
+                            disabled={submitting}
+                            onPress={() => void handlePickFile(spec.key)}
+                          />
+                          <Button
+                            label="Remove"
+                            icon="delete-outline"
+                            variant="ghost"
+                            size="sm"
+                            disabled={submitting}
+                            onPress={() => handleRemoveFile(spec.key)}
+                          />
+                        </View>
+                      </View>
+                    ) : (
+                      <View className="flex-row flex-wrap gap-2.5">
+                        <View className="min-w-[148px] flex-1">
+                          <Button
+                            label="Take Photo"
+                            icon="photo-camera"
+                            variant="primary"
+                            size="md"
+                            disabled={submitting}
+                            onPress={() => setActiveCameraTarget(spec.key)}
+                            fullWidth
+                          />
+                        </View>
+                        <View className="min-w-[148px] flex-1">
+                          <Button
+                            label="Choose File"
+                            icon="upload-file"
+                            variant="outline"
+                            size="md"
+                            disabled={submitting}
+                            onPress={() => void handlePickFile(spec.key)}
+                            fullWidth
+                          />
+                        </View>
+                      </View>
+                    )}
                   </View>
-                </Card>
-              ) : null}
+                );
+              })
+            )}
+
+            <View className="flex-row items-start gap-2 rounded-xl border border-border bg-surface-muted p-3">
+              <MaterialIcons name="lock" size={16} color={colors.primary} style={{ marginTop: 2 }} />
+              <Text className="flex-1 text-xs leading-5 text-ink-muted">
+                Your photos are private and safe (RA 10173). Only authorized barangay staff can
+                view them to process your document, and photos are automatically deleted 30 days
+                after completion.
+              </Text>
+            </View>
+          </View>
+        </Card>
+      ) : null}
     </>
   );
 
   const step4And5Section = (
     <>
-              {/* Step 4: Payment Option (GCash / Cash Only) */}
-              {selectedDocType ? (
-                <Card
-                  title="4. Payment Option (GCash / Cash)"
-                  subtitle={
-                    selectedDocType.fee > 0
-                      ? `Fee: ${formatFee(selectedDocType.fee)} — choose to pay now via GCash or pay Cash when claiming.`
-                      : 'This document is free of charge.'
+      {/* Step 4: Payment Option (GCash / Cash — kept intact) */}
+      {selectedDocType ? (
+        <Card
+          title="Step 4: Payment Option (GCash / Cash)"
+          subtitle={
+            selectedDocType.fee > 0
+              ? `Document fee: ${formatFee(selectedDocType.fee)}. Choose how you want to pay.`
+              : 'No payment needed — this certificate is Free.'
+          }
+        >
+          {selectedDocType.fee <= 0 ? (
+            <Banner tone="success" message="This document is completely FREE (PHP 0.00)." />
+          ) : (
+            <View className="gap-3">
+              <Pressable
+                onPress={() => {
+                  setPaymentMethod('cash');
+                  setPaymentTiming('pay_on_pickup');
+                }}
+                disabled={submitting}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: paymentMethod === 'cash' }}
+                style={getNestedGlassTileStyle(isDark, paymentMethod === 'cash')}
+                className="flex-row items-start gap-3 rounded-2xl border-2 p-4"
+              >
+                <MaterialIcons
+                  name={
+                    paymentMethod === 'cash' ? 'radio-button-checked' : 'radio-button-unchecked'
                   }
-                >
-                  {selectedDocType.fee <= 0 ? (
-                    <Banner
-                      tone="success"
-                      message="No fee is required for this certificate (Free)."
+                  size={24}
+                  color={paymentMethod === 'cash' ? colors.primary : colors.inkSubtle}
+                />
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-base font-bold text-ink">
+                    Pay Cash at Barangay Hall
+                  </Text>
+                  <Text className="text-sm leading-5 text-ink-muted">
+                    Pay {formatFee(selectedDocType.fee)} in cash when you pick up your document.
+                  </Text>
+                </View>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setPaymentMethod('gcash');
+                  setPaymentTiming('pay_now');
+                }}
+                disabled={submitting}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: paymentMethod === 'gcash' }}
+                style={getNestedGlassTileStyle(isDark, paymentMethod === 'gcash')}
+                className="flex-row items-start gap-3 rounded-2xl border-2 p-4"
+              >
+                <MaterialIcons
+                  name={
+                    paymentMethod === 'gcash' ? 'radio-button-checked' : 'radio-button-unchecked'
+                  }
+                  size={24}
+                  color={paymentMethod === 'gcash' ? colors.primary : colors.inkSubtle}
+                />
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-base font-bold text-ink">Pay Now with GCash</Text>
+                  <Text className="text-sm leading-5 text-ink-muted">
+                    Scan your barangay&apos;s GCash QR code and upload your receipt now (or later
+                    from your request status page).
+                  </Text>
+                </View>
+              </Pressable>
+
+              {paymentMethod === 'gcash' ? (
+                <View className="gap-3 rounded-xl border border-border bg-surface-muted p-4">
+                  <GcashPaymentDetails
+                    barangay={barangay}
+                    emptyTone="info"
+                    emptyMessage="Your barangay office has not uploaded a GCash QR image yet. You can still submit now and pay Cash upon pickup."
+                  />
+
+                  <View className="rounded-xl border border-border-strong bg-surface px-3.5 py-3">
+                    <Text className="text-xs font-bold text-primary">
+                      GCash Reference Number (optional now)
+                    </Text>
+                    <TextInput
+                      value={gcashRef}
+                      onChangeText={setGcashRef}
+                      placeholder="Enter GCash reference number"
+                      placeholderTextColor={colors.inkSubtle}
+                      maxLength={64}
+                      editable={!submitting}
+                      className="mt-1 min-h-[30px] p-0 text-base font-semibold text-ink"
                     />
+                  </View>
+
+                  {activeCameraTarget === 'payment_proof' ? (
+                    <InlineCameraCapture
+                      label="GCash Payment Receipt"
+                      onCapture={handleCameraCaptureForReceipt}
+                      onClose={() => setActiveCameraTarget(null)}
+                    />
+                  ) : paymentProof ? (
+                    <View className="flex-row items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-3 dark:border-emerald-800 dark:bg-emerald-950/50">
+                      <Text
+                        className="flex-1 text-sm font-semibold text-emerald-900 dark:text-emerald-200"
+                        numberOfLines={1}
+                      >
+                        Receipt: {paymentProof.fileName}
+                      </Text>
+                      <Pressable onPress={() => setPaymentProof(null)} hitSlop={8}>
+                        <MaterialIcons name="close" size={20} color={colors.inkSubtle} />
+                      </Pressable>
+                    </View>
                   ) : (
-                    <View className="gap-3">
-                      <Pressable
-                        onPress={() => {
-                          setPaymentMethod('cash');
-                          setPaymentTiming('pay_on_pickup');
-                        }}
-                        disabled={submitting}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: paymentMethod === 'cash' }}
-                        style={getNestedGlassTileStyle(isDark, paymentMethod === 'cash')}
-                        className="flex-row items-start gap-3 rounded-xl border p-3.5"
-                      >
-                        <MaterialIcons
-                          name={
-                            paymentMethod === 'cash'
-                              ? 'radio-button-checked'
-                              : 'radio-button-unchecked'
-                          }
-                          size={20}
-                          color={paymentMethod === 'cash' ? colors.primary : colors.inkSubtle}
+                    <View className="flex-row flex-wrap gap-2">
+                      <View className="min-w-[130px] flex-1">
+                        <Button
+                          label="Upload Receipt"
+                          icon="upload-file"
+                          variant="outline"
+                          size="sm"
+                          disabled={submitting}
+                          onPress={() => void handlePickPaymentProof()}
+                          fullWidth
                         />
-                        <View className="flex-1">
-                          <Text className="text-sm font-bold text-ink">
-                            Pay When Claiming (Cash at Counter)
-                          </Text>
-                          <Text className="text-xs text-ink-muted">
-                            Settle {formatFee(selectedDocType.fee)} in cash at the Barangay Hall
-                            upon pickup. Staff will verify payment manually at the counter.
-                          </Text>
-                        </View>
-                      </Pressable>
-
-                      <Pressable
-                        onPress={() => {
-                          setPaymentMethod('gcash');
-                          setPaymentTiming('pay_now');
-                        }}
-                        disabled={submitting}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: paymentMethod === 'gcash' }}
-                        style={getNestedGlassTileStyle(isDark, paymentMethod === 'gcash')}
-                        className="flex-row items-start gap-3 rounded-xl border p-3.5"
-                      >
-                        <MaterialIcons
-                          name={
-                            paymentMethod === 'gcash'
-                              ? 'radio-button-checked'
-                              : 'radio-button-unchecked'
-                          }
-                          size={20}
-                          color={paymentMethod === 'gcash' ? colors.primary : colors.inkSubtle}
+                      </View>
+                      <View className="min-w-[130px] flex-1">
+                        <Button
+                          label="Take Photo"
+                          icon="photo-camera"
+                          variant="outline"
+                          size="sm"
+                          disabled={submitting}
+                          onPress={() => setActiveCameraTarget('payment_proof')}
+                          fullWidth
                         />
-                        <View className="flex-1">
-                          <Text className="text-sm font-bold text-ink">Pay Now (GCash QR)</Text>
-                          <Text className="text-xs text-ink-muted">
-                            Scan your barangay&apos;s GCash QR code and upload your payment receipt
-                            now (or pay later from the Request Tracker).
-                          </Text>
-                        </View>
-                      </Pressable>
-
-                      {paymentMethod === 'gcash' ? (
-                        <View className="gap-3 rounded-xl border border-border bg-surface-muted p-4">
-                          <GcashPaymentDetails
-                            barangay={barangay}
-                            emptyTone="info"
-                            emptyMessage="Your barangay office has not uploaded a GCash QR image yet. You can still submit this request now and upload GCash proof later or pay Cash upon claiming."
-                          />
-
-                          <View className="rounded-xl border border-border bg-surface px-3.5 py-2.5">
-                            <Text className="text-xs font-semibold text-primary">
-                              GCash Reference Number (optional now)
-                            </Text>
-                            <TextInput
-                              value={gcashRef}
-                              onChangeText={setGcashRef}
-                              placeholder="Enter 13-digit GCash reference no."
-                              placeholderTextColor={colors.inkSubtle}
-                              maxLength={64}
-                              editable={!submitting}
-                              className="mt-1 min-h-[26px] p-0 text-sm font-medium text-ink"
-                            />
-                          </View>
-
-                          {paymentProof ? (
-                            <View className="flex-row items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 dark:border-emerald-800 dark:bg-emerald-950/50">
-                              <Text
-                                className="flex-1 text-xs font-semibold text-emerald-900 dark:text-emerald-200"
-                                numberOfLines={1}
-                              >
-                                Receipt: {paymentProof.fileName}
-                              </Text>
-                              <Pressable onPress={() => setPaymentProof(null)} hitSlop={8}>
-                                <MaterialIcons name="close" size={18} color={colors.inkSubtle} />
-                              </Pressable>
-                            </View>
-                          ) : (
-                            <Button
-                              label="Upload GCash Receipt (Optional Now)"
-                              icon="upload-file"
-                              variant="outline"
-                              size="sm"
-                              disabled={submitting}
-                              onPress={() => void handlePickPaymentProof()}
-                            />
-                          )}
-                        </View>
-                      ) : null}
+                      </View>
                     </View>
                   )}
-                </Card>
+                </View>
               ) : null}
+            </View>
+          )}
+        </Card>
+      ) : null}
 
-              {/* Step 5: Pickup Slot */}
-              <Card
-                title="5. Book Pickup Slot"
-                subtitle="Reserve a counter window now (you can also re-book later before pickup)."
-              >
-                {slotsByDate.length === 0 ? (
-                  <Banner
-                    tone="info"
-                    message="No pickup slots are open right now. You can still submit your request and book a slot from your request page once staff open schedules."
-                  />
-                ) : (
-                  <View className="gap-4">
-                    {slotsByDate.map((group) => (
-                      <View key={group.date} className="gap-2">
-                        <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                          {formatSlotDate(group.date)}
-                        </Text>
-                        <View className="flex-row flex-wrap gap-2">
-                          {group.items.map((slot) => {
-                            const selected = selectedSlotId === slot.id;
-                            const remaining = Math.max(slot.max_capacity - slot.booked_count, 0);
-                            return (
-                              <Pressable
-                                key={slot.id}
-                                onPress={() =>
-                                  setSelectedSlotId((prev) => (prev === slot.id ? null : slot.id))
-                                }
-                                disabled={submitting}
-                                accessibilityRole="radio"
-                                accessibilityState={{ selected }}
-                                style={getNestedGlassTileStyle(isDark, selected)}
-                                className="rounded-xl border px-3.5 py-2.5"
-                              >
-                                <Text
-                                  className={`text-sm font-semibold ${
-                                    selected ? 'text-primary' : 'text-ink'
-                                  }`}
-                                >
-                                  {formatTimeWindow(slot.time_window)}
-                                </Text>
-                                <Text className="text-xs text-ink-subtle">
-                                  {remaining} {remaining === 1 ? 'slot' : 'slots'} left
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </Card>
-    </>
-  );
+      {/* Step 5: Automatic Estimated Pickup Date */}
+      {selectedDocType && estimatedPickupDate ? (
+        <Card
+          title="Step 5: Estimated Pickup Date"
+          subtitle="Automatically calculated from your barangay's processing time — no slot booking needed."
+        >
+          <View className="gap-3.5">
+            <View
+              className="flex-row items-center gap-3.5 rounded-2xl border-2 p-4"
+              style={{
+                borderColor: colors.primary + '55',
+                backgroundColor: isDark ? 'rgba(59, 106, 230, 0.14)' : 'rgba(238, 242, 255, 0.85)',
+              }}
+            >
+              <View className="h-12 w-12 items-center justify-center rounded-2xl bg-primary">
+                <MaterialIcons name="event-available" size={26} color="#FFFFFF" />
+              </View>
+              <View className="flex-1 gap-0.5">
+                <Text className="text-xs font-bold uppercase tracking-wider text-primary">
+                  Estimated Ready Date
+                </Text>
+                <Text className="text-xl font-extrabold text-ink">
+                  {formatSlotDate(estimatedPickupDate)}
+                </Text>
+                <Text className="text-sm font-medium text-ink-muted">
+                  Processing time: {formatProcessingTime(selectedDocType.processingDays)}
+                </Text>
+              </View>
+            </View>
 
-  const submitSection = (
-    <>
-      {formError ? <Banner tone="error" message={formError} /> : null}
+            <Text className="text-sm leading-5 text-ink-muted">
+              This date is set automatically by <Text className="font-bold text-ink">{barangayDisplayName}</Text>{' '}
+              (excluding weekends). You will receive an alert and your{' '}
+              <Text className="font-bold text-ink">QR Pickup Pass</Text> as soon as your document
+              is approved and ready to claim at the Barangay Hall.
+            </Text>
 
-      <View className="gap-2">
-        <Button
-          label={submitProgress ?? 'Submit Document Request'}
-          icon="send"
-          onPress={() => void handleSubmit()}
-          loading={submitting}
-          fullWidth
-        />
-        {selectedDocType && selectedDocType.fee > 0 ? (
-          <Text className="text-center text-xs text-ink-subtle">
-            Document fee: {formatFee(selectedDocType.fee)} (
-            {paymentMethod === 'gcash'
-              ? 'GCash digital verification'
-              : 'Cash upon counter pickup'}
-            ).
-          </Text>
-        ) : null}
-      </View>
+            {barangay || profile?.barangay_name ? (
+              <Button
+                label="View Barangay Hall on Google Maps"
+                icon="map"
+                variant="outline"
+                size="md"
+                onPress={() =>
+                  void openBarangayHallInMaps(
+                    barangay ?? {
+                      name: profile?.barangay_name,
+                      city_municipality: profile?.city_municipality,
+                      province: profile?.province,
+                    }
+                  )
+                }
+                fullWidth
+              />
+            ) : null}
+          </View>
+        </Card>
+      ) : null}
+
+      {/* Review Summary & Big Submit Button */}
+      <GlassSurface intensity="regular" borderRadius={20}>
+        <View className="gap-3.5 p-5">
+          <Text className="text-base font-extrabold text-ink">Review Before Sending</Text>
+
+          <View className="gap-2 rounded-xl border border-border bg-surface-muted p-3.5">
+            <View className="flex-row justify-between gap-2">
+              <Text className="text-sm text-ink-muted">Document</Text>
+              <Text className="flex-1 text-right text-sm font-bold text-ink">
+                {selectedDocType?.name ?? '—'}
+              </Text>
+            </View>
+            <View className="flex-row justify-between gap-2">
+              <Text className="text-sm text-ink-muted">Fee</Text>
+              <Text className="text-sm font-bold text-primary">
+                {selectedDocType ? formatFee(selectedDocType.fee) : '—'}
+              </Text>
+            </View>
+            <View className="flex-row justify-between gap-2">
+              <Text className="text-sm text-ink-muted">Requirements</Text>
+              <Text className="text-sm font-bold text-ink">
+                {uploadedCount} of {requiredCount} ready
+              </Text>
+            </View>
+            <View className="flex-row justify-between gap-2">
+              <Text className="text-sm text-ink-muted">Payment</Text>
+              <Text className="text-sm font-bold text-ink">
+                {!selectedDocType || selectedDocType.fee <= 0
+                  ? 'Free'
+                  : paymentMethod === 'gcash'
+                    ? 'GCash'
+                    : 'Cash at Barangay Hall'}
+              </Text>
+            </View>
+            <View className="flex-row justify-between gap-2 border-t border-border pt-2">
+              <Text className="text-sm text-ink-muted">Est. Pickup Date</Text>
+              <Text className="text-sm font-extrabold text-primary">
+                {estimatedPickupDate ? formatSlotDate(estimatedPickupDate) : '—'}
+              </Text>
+            </View>
+          </View>
+
+          {formError ? <Banner tone="error" message={formError} /> : null}
+
+          {submitProgress ? <Banner tone="info" message={submitProgress} /> : null}
+
+          <Button
+            label={submitting ? 'Sending Request...' : 'Submit Document Request'}
+            icon="send"
+            size="lg"
+            loading={submitting}
+            disabled={documentTypes.length === 0}
+            onPress={() => void handleSubmit()}
+            fullWidth
+          />
+        </View>
+      </GlassSurface>
     </>
   );
 
@@ -839,112 +1047,89 @@ export default function NewRequestScreen() {
         className="flex-1"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
-          paddingTop: insets.top + (isDesktop ? 28 : 20),
-          paddingBottom: isDesktop ? 44 : insets.bottom + FLOATING_NAV_CLEARANCE,
-          paddingHorizontal: isDesktop ? 28 : 20,
+          paddingTop: insets.top + (isDesktop ? 24 : 16),
+          paddingBottom: isDesktop ? 44 : FLOATING_NAV_CLEARANCE,
+          paddingHorizontal: isDesktop ? 28 : 18,
         }}
       >
-        <View className={`mx-auto w-full gap-6 ${isDesktop ? 'max-w-6xl' : 'max-w-3xl'}`}>
-          <View className="gap-1">
-            <Text className="text-2xl font-bold text-ink">New Document Request</Text>
-            <Text className="text-sm text-ink-muted">
-              Complete the steps below to submit requirements for pre-processing.
+        <View className={`mx-auto w-full gap-5 ${isDesktop ? 'max-w-6xl' : 'max-w-3xl'}`}>
+          {/* Clear Elderly-Friendly Page Header */}
+          <View className="gap-1.5">
+            <View className="flex-row flex-wrap items-center gap-2">
+              <Text className="text-2xl font-extrabold text-ink">Request a Document</Text>
+              {profile?.barangay_name ? (
+                <View className="rounded-full border border-primary-200 bg-primary-50 px-3 py-0.5">
+                  <Text className="text-xs font-bold text-primary">{profile.barangay_name}</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text className="text-base leading-6 text-ink-muted">
+              Follow the 5 simple steps below. You can take photos of your IDs directly on this
+              page.
             </Text>
           </View>
+
+          {/* 5-Step Progress Indicator */}
+          {!loadingData && documentTypes.length > 0 ? (
+            <GlassSurface intensity="subtle" borderRadius={16}>
+              <View className="flex-row flex-wrap items-center gap-2 p-3">
+                {stepStatus.map((step) => (
+                  <View
+                    key={step.num}
+                    className={`flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 ${
+                      step.done
+                        ? 'border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/60'
+                        : 'border-border bg-surface-muted'
+                    }`}
+                  >
+                    <View
+                      className={`h-5 w-5 items-center justify-center rounded-full ${
+                        step.done ? 'bg-emerald-600' : 'bg-border-strong'
+                      }`}
+                    >
+                      {step.done ? (
+                        <MaterialIcons name="check" size={12} color="#FFFFFF" />
+                      ) : (
+                        <Text className="text-[11px] font-bold text-white">{step.num}</Text>
+                      )}
+                    </View>
+                    <Text
+                      className={`text-xs font-bold ${
+                        step.done ? 'text-emerald-800 dark:text-emerald-300' : 'text-ink-muted'
+                      }`}
+                    >
+                      {step.label}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </GlassSurface>
+          ) : null}
 
           {loadError ? (
             <Banner
               tone="error"
               message={loadError}
-              actionLabel="Retry"
+              actionLabel="Try Again"
               onAction={() => void loadInitialData()}
             />
           ) : null}
 
           {loadingData ? (
-            <LoadingState message="Loading available barangay documents and pickup slots..." />
+            <LoadingState message="Loading available documents for your barangay..." />
           ) : isDesktop ? (
             <View className="flex-row items-start gap-6">
-              <View className="flex-1 gap-6">
+              <View className="flex-1 gap-5">
                 {step1Card}
                 {step2And3Section}
               </View>
-
-              <View className="w-[390px] gap-6">
-                {step4And5Section}
-
-                <GlassSurface intensity="prominent" borderRadius={20}>
-                  <View className="gap-4 p-5">
-                    <View className="gap-0.5">
-                      <Text className="text-base font-bold text-ink">Request Summary</Text>
-                      <Text className="text-xs text-ink-muted">
-                        Review details before sending to your barangay office.
-                      </Text>
-                    </View>
-
-                    <View
-                      style={getNestedGlassTileStyle(isDark, false)}
-                      className="gap-2.5 rounded-xl border p-3.5"
-                    >
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text className="text-xs text-ink-subtle">Document</Text>
-                        <Text className="text-xs font-bold text-ink" numberOfLines={1}>
-                          {selectedDocType?.name ?? 'None selected'}
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text className="text-xs text-ink-subtle">Fee</Text>
-                        <Text className="text-xs font-bold text-primary">
-                          {selectedDocType ? formatFee(selectedDocType.fee) : '—'}
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text className="text-xs text-ink-subtle">Requirements</Text>
-                        <Text className="text-xs font-semibold text-ink">
-                          {requiredCount > 0
-                            ? `${uploadedCount} / ${requiredCount} uploaded`
-                            : 'No file upload needed'}
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text className="text-xs text-ink-subtle">Payment</Text>
-                        <Text className="text-xs font-semibold text-ink">
-                          {selectedDocType && selectedDocType.fee <= 0
-                            ? 'Free of charge'
-                            : paymentMethod === 'gcash'
-                              ? 'Pay Now (GCash)'
-                              : 'Cash at Counter'}
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text className="text-xs text-ink-subtle">Pickup Slot</Text>
-                        <Text className="text-xs font-semibold text-ink" numberOfLines={1}>
-                          {selectedSlot
-                            ? `${formatSlotDate(selectedSlot.slot_date)} · ${formatTimeWindow(selectedSlot.time_window)}`
-                            : 'Book now or later'}
-                        </Text>
-                      </View>
-                      {barangay?.name ? (
-                        <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2">
-                          <Text className="text-xs text-ink-subtle">Barangay</Text>
-                          <Text className="text-xs font-semibold text-ink" numberOfLines={1}>
-                            {barangay.name}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    {submitSection}
-                  </View>
-                </GlassSurface>
-              </View>
+              <View className="w-[410px] gap-5">{step4And5Section}</View>
             </View>
           ) : (
             <>
               {step1Card}
               {step2And3Section}
               {step4And5Section}
-              {submitSection}
             </>
           )}
         </View>

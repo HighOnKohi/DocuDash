@@ -35,6 +35,13 @@ export function RequestCard({ request, onPress, index = 0 }: RequestCardProps) {
         )
       : 'Free';
   const slot = request.pickup_slot;
+  const estPickupDate = request.estimated_pickup_date;
+  const hasPickupSchedule = Boolean(slot || estPickupDate);
+  const pickupSummary = slot
+    ? `${formatSlotDate(slot.slot_date)} · ${formatTimeWindow(slot.time_window)}`
+    : estPickupDate
+      ? `Est. Pickup: ${formatSlotDate(estPickupDate)}`
+      : 'Est. pickup date pending';
   const isReady = request.status === 'ready';
 
   const cardBody = (
@@ -57,16 +64,14 @@ export function RequestCard({ request, onPress, index = 0 }: RequestCardProps) {
       <View className="flex-row items-center justify-between border-t border-border pt-3">
         <View className="flex-1 flex-row items-center gap-1.5">
           <MaterialIcons
-            name={slot ? 'event-available' : 'event-busy'}
+            name={hasPickupSchedule ? 'event-available' : 'schedule'}
             size={16}
-            color={slot ? colors.primary : colors.inkSubtle}
+            color={hasPickupSchedule ? colors.primary : colors.inkSubtle}
             accessibilityElementsHidden
             importantForAccessibility="no"
           />
           <Text className="flex-1 text-xs font-medium text-ink-muted" numberOfLines={1}>
-            {slot
-              ? `${formatSlotDate(slot.slot_date)} · ${formatTimeWindow(slot.time_window)}`
-              : 'No pickup slot booked yet'}
+            {pickupSummary}
           </Text>
         </View>
 

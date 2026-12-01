@@ -134,6 +134,10 @@ export function formatAuditAction(action: string): string {
       return 'Payment proof rejected';
     case 'barangay_updated':
       return 'Barangay office details updated';
+    case 'document_catalog_updated':
+      return 'Barangay document catalogue updated';
+    case 'requirement_catalog_updated':
+      return 'Barangay requirements updated';
     case 'manager_role_updated':
       return 'App Manager updated account role';
     case 'manager_barangay_assigned':
@@ -142,6 +146,8 @@ export function formatAuditAction(action: string): string {
       return 'App Manager reviewed barangay admin request';
     case 'manager_barangay_toggled':
       return 'App Manager toggled barangay active status';
+    case 'manager_document_type_created':
+      return 'App Manager added default document type';
     case 'manager_document_type_updated':
       return 'App Manager updated document type config';
     case 'manager_user_deleted':
@@ -183,4 +189,68 @@ export function addDaysToDate(dateStr: string, days: number): string {
   if (!year || !month || !day) return dateStr;
   const date = new Date(Date.UTC(year, month - 1, day + days));
   return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Formats an estimated processing time (in working days) into plain,
+ * elderly-friendly wording (e.g. "Same-day pickup", "1 working day", "3 working days").
+ */
+export function formatProcessingTime(days: number | null | undefined): string {
+  const safe = typeof days === 'number' && Number.isFinite(days) ? Math.max(0, Math.round(days)) : 1;
+  if (safe === 0) return 'Same-day pickup';
+  if (safe === 1) return '1 working day';
+  return `${safe} working days`;
+}
+
+/**
+ * Mirrors `private.add_business_days(date, integer)` in Postgres migration 010:
+ * advances from today (Asia/Manila) skipping Saturdays and Sundays so residents
+ * see the exact estimated pickup date their barangay sets.
+ */
+export function calculateEstimatedPickupDate(
+  processingDays: number | null | undefined,
+  fromDateStr?: string
+): string {
+  const baseDateStr =
+    fromDateStr ?? new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const parts = baseDateStr.split('-').map((p) => Number.parseInt(p, 10));
+  const year = parts[0];
+  const month = parts[1];
+  const day = parts[2];
+  if (!year || !month || !day) return baseDateStr;
+
+  const cursor = new Date(Date.UTC(year, month - 1, day));
+  let remaining =
+    typeof processingDays === 'number' && Number.isFinite(processingDays)
+      ? Math.max(0, Math.round(processingDays))
+      : 1;
+
+  if (remaining === 0) {
+    while (cursor.getUTCDay() === 0 || cursor.getUTCDay() === 6) {
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+    return cursor.toISOString().slice(0, 10);
+  }
+
+  while (remaining > 0) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    const dow = cursor.getUTCDay();
+    if (dow >= 1 && dow <= 5) {
+      remaining -= 1;
+    }
+  }
+
+  return cursor.toISOString().slice(0, 10);
+}
+
+/** Converts a requirement label (e.g. "Mayor's Permit") into a valid snake_case key. */
+export function slugifyRequirementKey(label: string): string {
+  const cleaned = label
+    .trim()
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 56);
+  return cleaned.length >= 2 ? cleaned : `req_${Date.now().toString(36)}`;
 }

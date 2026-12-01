@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
+import { LiveStatusPill } from '@/components/AnalyticsCharts';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
@@ -8,7 +9,9 @@ import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { TextField } from '@/components/TextField';
 import { addDaysToDate, formatSlotDate, formatTimeWindow } from '@/constants/format';
+import { sanitizeDigitsOnly } from '@/constants/phone';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useLiveSync } from '@/hooks/useLiveSync';
 import {
   createPickupSlot,
   deletePickupSlot,
@@ -46,6 +49,7 @@ export default function AdminSchedulesScreen() {
   const [deletingSlotId, setDeletingSlotId] = useState<string | null>(null);
 
   const [feedback, setFeedback] = useState<{
+    scope?: 'create' | 'list';
     tone: 'success' | 'error' | 'info';
     message: string;
   } | null>(null);
@@ -57,10 +61,13 @@ export default function AdminSchedulesScreen() {
         const rows = await listPickupSlots(showPast ? {} : { fromDate: todayManila });
         setSlots(rows);
       } catch (error) {
-        setFeedback({
-          tone: 'error',
-          message: toServiceError(error, 'Unable to load pickup slots.').message,
-        });
+        if (!options.silent) {
+          setFeedback({
+            scope: 'list',
+            tone: 'error',
+            message: toServiceError(error, 'Unable to load pickup slots.').message,
+          });
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -69,16 +76,27 @@ export default function AdminSchedulesScreen() {
     [showPast, todayManila]
   );
 
+  const subscribeSlots = useCallback((notify: () => void) => {
+    return subscribeToPickupSlots(() => notify());
+  }, []);
+
+  const { lastSyncedAt, markSynced } = useLiveSync({
+    onSync: () => loadSlots({ silent: true }),
+    subscribe: subscribeSlots,
+  });
+
   useEffect(() => {
     let active = true;
     void listPickupSlots(showPast ? {} : { fromDate: todayManila })
       .then((rows) => {
         if (!active) return;
         setSlots(rows);
+        markSynced();
       })
       .catch((error) => {
         if (!active) return;
         setFeedback({
+          scope: 'list',
           tone: 'error',
           message: toServiceError(error, 'Unable to load pickup slots.').message,
         });
@@ -90,14 +108,7 @@ export default function AdminSchedulesScreen() {
     return () => {
       active = false;
     };
-  }, [showPast, todayManila]);
-
-  useEffect(() => {
-    const unsubscribe = subscribeToPickupSlots(() => {
-      void loadSlots({ silent: true });
-    });
-    return unsubscribe;
-  }, [loadSlots]);
+  }, [showPast, todayManila, markSynced]);
 
   const quickDates = useMemo(
     () => [
@@ -205,6 +216,7 @@ export default function AdminSchedulesScreen() {
     const parsedCapacity = Number.parseInt(editCapacity.trim(), 10);
     if (Number.isNaN(parsedCapacity) || parsedCapacity < slot.booked_count) {
       setFeedback({
+        scope: 'list',
         tone: 'error',
         message: `Capacity must be at least ${slot.booked_count} (current bookings).`,
       });
@@ -216,9 +228,10 @@ export default function AdminSchedulesScreen() {
       await updatePickupSlot(slot.id, { max_capacity: parsedCapacity });
       setEditingSlotId(null);
       await loadSlots({ silent: true });
-      setFeedback({ tone: 'success', message: 'Slot capacity updated.' });
+      setFeedback({ scope: 'list', tone: 'success', message: 'Slot capacity updated.' });
     } catch (error) {
       setFeedback({
+        scope: 'list',
         tone: 'error',
         message: toServiceError(error, 'Unable to update capacity.').message,
       });
@@ -234,11 +247,13 @@ export default function AdminSchedulesScreen() {
       await deletePickupSlot(slot.id);
       await loadSlots({ silent: true });
       setFeedback({
+        scope: 'list',
         tone: 'success',
         message: `Deleted unbooked slot ${formatSlotDate(slot.slot_date)} (${formatTimeWindow(slot.time_window)}).`,
       });
     } catch (error) {
       setFeedback({
+        scope: 'list',
         tone: 'error',
         message: toServiceError(error, 'Unable to delete pickup slot.').message,
       });
@@ -265,8 +280,11 @@ export default function AdminSchedulesScreen() {
     >
       <View className="mx-auto w-full max-w-6xl gap-6">
         <View className="flex-row flex-wrap items-center justify-between gap-3">
-          <View className="gap-1">
-            <Text className="text-2xl font-bold text-ink">Pickup Schedule Management</Text>
+          <View className="gap-1.5">
+            <View className="flex-row flex-wrap items-center gap-2.5">
+              <Text className="text-2xl font-bold text-ink">Pickup Schedule Management</Text>
+              <LiveStatusPill lastSyncedAt={lastSyncedAt} />
+            </View>
             <Text className="text-sm text-ink-muted">
               Open counter windows and set hourly capacities to prevent overcrowding.
             </Text>
@@ -280,7 +298,9 @@ export default function AdminSchedulesScreen() {
           />
         </View>
 
-        {feedback ? <Banner tone={feedback.tone} message={feedback.message} /> : null}
+        {feedback && feedback.scope === 'list' ? (
+          <Banner tone={feedback.tone} message={feedback.message} />
+        ) : null}
 
         <View className="gap-6 lg:flex-row lg:items-start">
           {/* Create Slot Card */}
@@ -359,12 +379,17 @@ export default function AdminSchedulesScreen() {
                 <TextField
                   label="Maximum capacity"
                   value={maxCapacity}
-                  onChangeText={setMaxCapacity}
+                  onChangeText={(value) => setMaxCapacity(sanitizeDigitsOnly(value, 3))}
                   keyboardType="number-pad"
+                  maxLength={3}
                   helperText="Between 1 and 500 residents per window."
                   editable={!creating && !creatingDay}
                   required
                 />
+
+                {feedback && feedback.scope !== 'list' ? (
+                  <Banner tone={feedback.tone} message={feedback.message} />
+                ) : null}
 
                 <View className="gap-2 pt-1">
                   <Button
@@ -480,8 +505,9 @@ export default function AdminSchedulesScreen() {
                                 <TextField
                                   label="New max capacity"
                                   value={editCapacity}
-                                  onChangeText={setEditCapacity}
+                                  onChangeText={(value) => setEditCapacity(sanitizeDigitsOnly(value, 3))}
                                   keyboardType="number-pad"
+                                  maxLength={3}
                                   editable={!savingEdit}
                                 />
                               </View>

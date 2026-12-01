@@ -129,9 +129,10 @@ function RootNavigator() {
     isStaff,
     isLoading,
   } = useAuth();
-  const { colors } = useTheme();
+  const { colors, glassEffectsEnabled } = useTheme();
 
-  const sceneBackground = Platform.OS === 'web' ? colors.surfaceMuted : 'transparent';
+  const sceneBackground =
+    Platform.OS !== 'web' && glassEffectsEnabled ? 'transparent' : colors.surfaceMuted;
 
   if (isLoading) {
     return (
@@ -217,7 +218,7 @@ function RootNavigator() {
 }
 
 function RootThemedShell() {
-  const { isDark, colors, themeVars } = useTheme();
+  const { isDark, colors, themeVars, glassEffectsEnabled } = useTheme();
 
   const navigationTheme = useMemo<Theme>(() => {
     const base = isDark ? DarkTheme : DefaultTheme;
@@ -227,14 +228,15 @@ function RootThemedShell() {
       colors: {
         ...base.colors,
         primary: colors.primary,
-        background: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent',
+        background:
+          Platform.OS !== 'web' && glassEffectsEnabled ? 'transparent' : colors.surfaceMuted,
         card: colors.surface,
         text: colors.ink,
         border: colors.border,
         notification: colors.primaryHover,
       },
     };
-  }, [isDark, colors]);
+  }, [isDark, colors, glassEffectsEnabled]);
 
   return (
     <ThemeProvider value={navigationTheme}>

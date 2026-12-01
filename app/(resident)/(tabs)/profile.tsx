@@ -6,6 +6,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Switch,
   Text,
   useWindowDimensions,
   View,
@@ -28,6 +29,7 @@ import { Banner } from '@/components/StateView';
 import { TermsModal } from '@/components/TermsModal';
 import { TextField } from '@/components/TextField';
 import { formatDateTime } from '@/constants/format';
+import { sanitizePhoneInput, validatePhilippinePhoneNumber } from '@/constants/phone';
 import { DESKTOP_BREAKPOINT, type ThemePreference } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNotifications } from '@/contexts/NotificationContext';
@@ -64,7 +66,8 @@ export default function ResidentProfileScreen() {
     disableNotifications,
     sendTestAlert,
   } = useNotifications();
-  const { preference, setPreference, colors } = useTheme();
+  const { preference, setPreference, glassEffectsEnabled, setGlassEffectsEnabled, colors } =
+    useTheme();
   const glassCanvasStyle = useGlassCanvasStyle();
 
   const [fullNameDraft, setFullNameDraft] = useState<string | null>(null);
@@ -166,11 +169,17 @@ export default function ResidentProfileScreen() {
 
   async function handleSave() {
     setFeedback(null);
+    const phoneCheck = validatePhilippinePhoneNumber(contactNumber);
+    if (!phoneCheck.ok) {
+      setFeedback({ tone: 'error', message: phoneCheck.error });
+      return;
+    }
+
     setSaving(true);
     try {
       await updateProfile({
         full_name: fullName,
-        contact_number: contactNumber,
+        contact_number: phoneCheck.normalized,
         address,
       });
       setFullNameDraft(null);
@@ -263,8 +272,6 @@ export default function ResidentProfileScreen() {
               </View>
             </View>
           </Card>
-
-          {feedback ? <Banner tone={feedback.tone} message={feedback.message} /> : null}
 
           {/* Assigned Barangay & Hall Google Maps Locator */}
           <Card
@@ -370,9 +377,10 @@ export default function ResidentProfileScreen() {
               <TextField
                 label="Contact number"
                 value={contactNumber}
-                onChangeText={setContactNumberDraft}
+                onChangeText={(value) => setContactNumberDraft(sanitizePhoneInput(value))}
                 keyboardType="phone-pad"
-                helperText="Philippine mobile or landline number (e.g. 09171234567)."
+                maxLength={13}
+                helperText="Digits and optional leading + only (e.g. 09178246109 or +639178246109)."
                 editable={!saving}
                 required
               />
@@ -386,6 +394,8 @@ export default function ResidentProfileScreen() {
                 editable={!saving}
                 required
               />
+
+              {feedback ? <Banner tone={feedback.tone} message={feedback.message} /> : null}
 
               <View className="flex-row flex-wrap gap-2.5 pt-1">
                 <Button
@@ -453,6 +463,29 @@ export default function ResidentProfileScreen() {
                     </Pressable>
                   );
                 })}
+              </View>
+
+              <View className="flex-row items-center justify-between gap-3 rounded-xl border border-border bg-surface-muted px-4 py-3">
+                <View className="flex-1 flex-row items-center gap-2.5">
+                  <MaterialIcons
+                    name="blur-on"
+                    size={20}
+                    color={glassEffectsEnabled ? colors.primary : colors.inkSubtle}
+                  />
+                  <View className="flex-1">
+                    <Text className="text-sm font-semibold text-ink">Liquid Glass Effects</Text>
+                    <Text className="text-xs text-ink-subtle">
+                      Translucent frosted blur surfaces &amp; ambient backdrop (off by default)
+                    </Text>
+                  </View>
+                </View>
+                <Switch
+                  value={glassEffectsEnabled}
+                  onValueChange={setGlassEffectsEnabled}
+                  trackColor={{ false: colors.borderStrong, true: colors.primary }}
+                  thumbColor="#FFFFFF"
+                  accessibilityLabel="Toggle Liquid Glass visual effects"
+                />
               </View>
 
               <View className="flex-row flex-wrap gap-2.5">

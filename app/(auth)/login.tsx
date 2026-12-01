@@ -263,6 +263,8 @@ export default function LoginScreen() {
 
   const ctaSection = (
     <View className="gap-4 pt-4">
+      {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
+
       <Pressable
         onPress={() => void handleSubmit()}
         disabled={!canSubmit}
@@ -349,7 +351,6 @@ export default function LoginScreen() {
             </View>
 
             {configError ? <Banner tone="warning" message={configError} /> : null}
-            {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
             {formInputsSection}
             {ctaSection}
@@ -405,7 +406,6 @@ export default function LoginScreen() {
               </View>
 
               {configError ? <Banner tone="warning" message={configError} /> : null}
-              {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
               {/* Cardless soft-filled banking inputs */}
               {formInputsSection}

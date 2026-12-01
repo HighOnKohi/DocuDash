@@ -6,13 +6,19 @@ import type {
   AppManagerActionResponse,
   AppManagerDashboardResponse,
   Database,
+  ManagerAnalyticsSummary,
   ManagerAuditEntry,
+  ManagerBarangayStat,
   ManagerBarangaySummary,
+  ManagerDailyBucket,
+  ManagerDocumentTypeStat,
   ManagerOverviewMetrics,
   ManagerUserRecord,
   RequestStatus,
+  RequiredDocSpec,
   UserRole,
 } from '../types/database';
+import { purgeAttachmentsAndRetainRecordsForDeletion } from './_lib/accountDeletion';
 import { isConfiguredAppManagerEmail, requireAppManager } from './_lib/auth';
 import {
   applyCors,
@@ -36,11 +42,10 @@ const REQUEST_STATUSES: readonly RequestStatus[] = [
   'rejected',
 ];
 
-const REQUIREMENTS_BUCKET = 'requirements';
-const STORAGE_REMOVE_BATCH_SIZE = 100;
-const STORAGE_LIST_LIMIT = 1000;
 const AUTH_PAGE_SIZE = 200;
 const MAX_AUTH_PAGES = 5;
+const AUDIT_LOG_LIMIT = 200;
+const ANALYTICS_DAYS = 14;
 
 interface MinimalAuthUser {
   id: string;
@@ -56,13 +61,49 @@ function assertUuid(value: unknown, fieldName: string): string {
   return value.trim();
 }
 
+function parseRequiredDocsInput(raw: unknown): RequiredDocSpec[] {
+  if (!Array.isArray(raw)) {
+    throw new HttpError(400, 'invalid_required_docs', 'requiredDocs must be an array.');
+  }
+  const seen = new Set<string>();
+  const normalized: RequiredDocSpec[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const rawLabel = typeof obj.label === 'string' ? obj.label.trim().slice(0, 120) : '';
+    if (rawLabel.length < 2) {
+      throw new HttpError(
+        400,
+        'invalid_required_doc_label',
+        'Each requirement must have a label (2 to 120 characters).'
+      );
+    }
+    const rawKey =
+      typeof obj.key === 'string' && /^[a-z0-9_]{2,64}$/.test(obj.key.trim())
+        ? obj.key.trim()
+        : rawLabel
+            .toLowerCase()
+            .replace(/['’]/g, '')
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 56);
+    const key = /^[a-z0-9_]{2,64}$/.test(rawKey) ? rawKey : `req_${normalized.length + 1}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const description =
+      typeof obj.description === 'string' ? obj.description.trim().slice(0, 400) : '';
+    normalized.push({ key, label: rawLabel, description });
+  }
+  return normalized;
+}
+
 function escapeIlikeLiteral(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
 const TEMP_PWD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const CONTACT_REGEX = /^\+?[0-9][0-9 -]{6,18}[0-9]$/;
-const DEFAULT_PORTAL_URL = 'https://docu-dash-ph.vercel.app';
+const DEFAULT_PORTAL_URL = 'https://www.docudash-ph.online';
 
 function generateTemporaryPassword(): string {
   const bytes = randomBytes(12);
@@ -127,107 +168,35 @@ async function listAllAuthUsers(
   return collected;
 }
 
-async function listUserBucketPaths(
-  supabaseAdmin: ReturnType<typeof getSupabaseAdmin>,
-  userId: string
-): Promise<string[]> {
-  const paths: string[] = [];
-  const { data: topEntries, error: listError } = await supabaseAdmin.storage
-    .from(REQUIREMENTS_BUCKET)
-    .list(userId, { limit: STORAGE_LIST_LIMIT });
-
-  if (listError || !topEntries) {
-    return paths;
+function toManilaDateKey(isoOrDate: string | Date): string {
+  const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
   }
-
-  for (const entry of topEntries) {
-    if (!entry.name) continue;
-    const entryPath = `${userId}/${entry.name}`;
-    if (entry.id) {
-      paths.push(entryPath);
-    } else {
-      const { data: nestedEntries } = await supabaseAdmin.storage
-        .from(REQUIREMENTS_BUCKET)
-        .list(entryPath, { limit: STORAGE_LIST_LIMIT });
-
-      for (const nested of nestedEntries ?? []) {
-        if (nested.name && nested.id) {
-          paths.push(`${entryPath}/${nested.name}`);
-        }
-      }
-    }
-  }
-
-  return paths;
 }
 
-async function purgeUserStorageFiles(
-  supabaseAdmin: ReturnType<typeof getSupabaseAdmin>,
-  userId: string
-): Promise<{ deletedRequestsCount: number; deletedAttachmentsCount: number }> {
-  const { data: residentRequests, error: requestsError } = await supabaseAdmin
-    .from('requests')
-    .select('id, payment_proof_path')
-    .eq('resident_id', userId);
+function buildRecentDateKeys(days: number): string[] {
+  const todayKey = toManilaDateKey(new Date());
+  const [yStr, mStr, dStr] = todayKey.split('-');
+  const year = Number.parseInt(yStr ?? '', 10);
+  const month = Number.parseInt(mStr ?? '', 10);
+  const day = Number.parseInt(dStr ?? '', 10);
+  if (!year || !month || !day) return [];
 
-  if (requestsError) {
-    throw new HttpError(500, 'request_lookup_failed', 'Unable to prepare user storage cleanup.');
+  const keys: string[] = [];
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const dt = new Date(Date.UTC(year, month - 1, day - offset));
+    keys.push(dt.toISOString().slice(0, 10));
   }
-
-  const requestIds = (residentRequests ?? []).map((row) => row.id);
-  const storagePaths = new Set<string>();
-
-  for (const row of residentRequests ?? []) {
-    if (row.payment_proof_path) {
-      storagePaths.add(row.payment_proof_path);
-    }
-  }
-
-  if (requestIds.length > 0) {
-    const { data: attachments, error: attachmentsError } = await supabaseAdmin
-      .from('request_attachments')
-      .select('storage_path')
-      .in('request_id', requestIds);
-
-    if (attachmentsError) {
-      throw new HttpError(
-        500,
-        'attachment_lookup_failed',
-        'Unable to prepare uploaded files for removal.'
-      );
-    }
-
-    for (const row of attachments ?? []) {
-      if (row.storage_path) {
-        storagePaths.add(row.storage_path);
-      }
-    }
-  }
-
-  for (const bucketPath of await listUserBucketPaths(supabaseAdmin, userId)) {
-    storagePaths.add(bucketPath);
-  }
-
-  const uniquePaths = Array.from(storagePaths);
-  for (let offset = 0; offset < uniquePaths.length; offset += STORAGE_REMOVE_BATCH_SIZE) {
-    const batch = uniquePaths.slice(offset, offset + STORAGE_REMOVE_BATCH_SIZE);
-    const { error: removeError } = await supabaseAdmin.storage
-      .from(REQUIREMENTS_BUCKET)
-      .remove(batch);
-
-    if (removeError) {
-      throw new HttpError(
-        500,
-        'storage_cleanup_failed',
-        'Unable to erase uploaded user files prior to deletion.'
-      );
-    }
-  }
-
-  return {
-    deletedRequestsCount: requestIds.length,
-    deletedAttachmentsCount: uniquePaths.length,
-  };
+  return keys;
 }
 
 async function handleGetDashboard(
@@ -237,7 +206,8 @@ async function handleGetDashboard(
   // RA 10173 Data Minimization:
   // - Profiles exclude `address` and `contact_number`.
   // - Barangays exclude `gcash_account_number` and `gcash_qr_storage_path` strings.
-  // - Requests are queried via `head: true` aggregate counts only (zero row content).
+  // - Requests query ONLY aggregate telemetry columns (status, doc type, barangay, payment totals, timestamp;
+  //   zero resident names, addresses, phones, purposes, QR tokens, or attachments).
   // - `request_attachments` and private Storage URLs are never read.
   const [
     authUsers,
@@ -246,6 +216,8 @@ async function handleGetDashboard(
     adminRequestsResult,
     documentTypesResult,
     auditLogsResult,
+    requestTelemetryResult,
+    deletedRecordsCountResult,
     totalReqCountResult,
     ...statusCountResults
   ] = await Promise.all([
@@ -272,7 +244,16 @@ async function handleGetDashboard(
       .from('audit_logs')
       .select('id, actor_id, action, metadata, created_at')
       .order('created_at', { ascending: false })
-      .limit(50),
+      .limit(AUDIT_LOG_LIMIT),
+    supabaseAdmin
+      .from('requests')
+      .select('status, document_type_id, barangay_id, payment_method, payment_status, payment_amount, created_at')
+      .order('created_at', { ascending: false })
+      .limit(2000),
+    supabaseAdmin
+      .from('deleted_account_records')
+      .select('id', { count: 'exact', head: true })
+      .then((res) => (res.error ? { count: 0 } : { count: res.count ?? 0 })),
     supabaseAdmin.from('requests').select('id', { count: 'exact', head: true }),
     ...REQUEST_STATUSES.map((status) =>
       supabaseAdmin
@@ -369,6 +350,8 @@ async function handleGetDashboard(
   }));
 
   const adminRequests = adminRequestsResult.data ?? [];
+  const allDocumentTypes = documentTypesResult.data ?? [];
+  const documentTypes = allDocumentTypes.filter((dt) => !dt.barangay_id);
 
   const auditLogs: ManagerAuditEntry[] = (auditLogsResult.data ?? []).map((entry) => ({
     id: entry.id,
@@ -383,12 +366,26 @@ async function handleGetDashboard(
   let residentCount = 0;
   let staffCount = 0;
   let adminCount = 0;
+  let emailConfirmedUsers = 0;
+  const usersPerBarangay = new Map<string, number>();
+
   for (const user of users) {
+    if (user.emailConfirmed) emailConfirmedUsers += 1;
+    if (user.barangayId) {
+      usersPerBarangay.set(user.barangayId, (usersPerBarangay.get(user.barangayId) ?? 0) + 1);
+    }
     if (user.isSelf) continue;
     if (user.role === 'resident') residentCount += 1;
     else if (user.role === 'staff') staffCount += 1;
     else if (user.role === 'admin') adminCount += 1;
   }
+
+  const totalRequests = totalReqCountResult.count ?? 0;
+  const pendingCount = countByStatus(0);
+  const reviewingCount = countByStatus(1);
+  const readyCount = countByStatus(2);
+  const completedCount = countByStatus(3);
+  const rejectedCount = countByStatus(4);
 
   const metrics: ManagerOverviewMetrics = {
     totalUsers: users.length,
@@ -399,23 +396,127 @@ async function handleGetDashboard(
     activeBarangays: barangays.filter((b) => b.isActive).length,
     pendingAdminRequests: adminRequests.filter((r) => r.status === 'pending').length,
     requestCounts: {
-      total: totalReqCountResult.count ?? 0,
-      pending: countByStatus(0),
-      reviewing: countByStatus(1),
-      ready: countByStatus(2),
-      completed: countByStatus(3),
-      rejected: countByStatus(4),
+      total: totalRequests,
+      pending: pendingCount,
+      reviewing: reviewingCount,
+      ready: readyCount,
+      completed: completedCount,
+      rejected: rejectedCount,
     },
+  };
+
+  // Compute aggregate platform analytics (strictly PII-free).
+  const telemetryRows = requestTelemetryResult.data ?? [];
+  const dateKeys = buildRecentDateKeys(ANALYTICS_DAYS);
+  const dailyMap = new Map<string, ManagerDailyBucket>();
+  for (const key of dateKeys) {
+    dailyMap.set(key, { date: key, requests: 0, registrations: 0 });
+  }
+
+  for (const user of users) {
+    const key = toManilaDateKey(user.createdAt);
+    const bucket = dailyMap.get(key);
+    if (bucket) bucket.registrations += 1;
+  }
+
+  const paymentMethods = { cash: 0, gcash: 0 };
+  const paymentStatuses = { unpaid: 0, submitted: 0, verified: 0, rejected: 0, waived: 0 };
+  let verifiedRevenueTotal = 0;
+
+  const docStatsMap = new Map<string, ManagerDocumentTypeStat>();
+  for (const dt of allDocumentTypes) {
+    docStatsMap.set(dt.id, {
+      id: dt.id,
+      name: dt.name,
+      fee: Number(dt.fee ?? 0),
+      count: 0,
+      completedCount: 0,
+      verifiedRevenue: 0,
+    });
+  }
+
+  const brgyReqMap = new Map<string, { total: number; completed: number }>();
+
+  for (const row of telemetryRows) {
+    const dayKey = toManilaDateKey(row.created_at);
+    const bucket = dailyMap.get(dayKey);
+    if (bucket) bucket.requests += 1;
+
+    if (row.payment_method === 'gcash') paymentMethods.gcash += 1;
+    else paymentMethods.cash += 1;
+
+    if (row.payment_status in paymentStatuses) {
+      paymentStatuses[row.payment_status as keyof typeof paymentStatuses] += 1;
+    }
+
+    const amount = Number(row.payment_amount ?? 0);
+    if (row.payment_status === 'verified' && Number.isFinite(amount) && amount > 0) {
+      verifiedRevenueTotal += amount;
+    }
+
+    const docStat = docStatsMap.get(row.document_type_id);
+    if (docStat) {
+      docStat.count += 1;
+      if (row.status === 'completed') docStat.completedCount += 1;
+      if (row.payment_status === 'verified' && Number.isFinite(amount) && amount > 0) {
+        docStat.verifiedRevenue += amount;
+      }
+    }
+
+    if (row.barangay_id) {
+      const prev = brgyReqMap.get(row.barangay_id) ?? { total: 0, completed: 0 };
+      prev.total += 1;
+      if (row.status === 'completed') prev.completed += 1;
+      brgyReqMap.set(row.barangay_id, prev);
+    }
+  }
+
+  const documentTypeStats = Array.from(docStatsMap.values()).sort((a, b) => b.count - a.count);
+  const topBarangays: ManagerBarangayStat[] = barangays
+    .map((b) => {
+      const counts = brgyReqMap.get(b.id) ?? { total: 0, completed: 0 };
+      return {
+        id: b.id,
+        name: b.name,
+        cityMunicipality: b.cityMunicipality,
+        isActive: b.isActive,
+        userCount: usersPerBarangay.get(b.id) ?? 0,
+        requestCount: counts.total,
+        completedCount: counts.completed,
+      };
+    })
+    .sort((a, b) => b.requestCount - a.requestCount || b.userCount - a.userCount)
+    .slice(0, 12);
+
+  const adminRequestsByStatus = {
+    pending: adminRequests.filter((r) => r.status === 'pending').length,
+    approved: adminRequests.filter((r) => r.status === 'approved').length,
+    rejected: adminRequests.filter((r) => r.status === 'rejected').length,
+  };
+
+  const analytics: ManagerAnalyticsSummary = {
+    deletedAccountsCount: deletedRecordsCountResult.count,
+    emailConfirmedUsers,
+    completionRatePct: totalRequests > 0 ? Math.round((completedCount / totalRequests) * 100) : 0,
+    rejectionRatePct: totalRequests > 0 ? Math.round((rejectedCount / totalRequests) * 100) : 0,
+    verifiedRevenueTotal,
+    paymentMethods,
+    paymentStatuses,
+    adminRequestsByStatus,
+    dailyTrend14d: dateKeys.map((k) => dailyMap.get(k)!),
+    documentTypeStats,
+    topBarangays,
   };
 
   return {
     ok: true,
     generatedAt: new Date().toISOString(),
     metrics,
+    analytics,
     users,
     adminRequests,
     barangays,
-    documentTypes: documentTypesResult.data ?? [],
+    documentTypes,
     auditLogs,
   };
 }
@@ -609,14 +710,17 @@ async function handlePostAction(
 
       const { data: targetProfile } = await supabaseAdmin
         .from('profiles')
-        .select('role')
+        .select('role, barangay_id')
         .eq('id', userId)
         .maybeSingle();
 
-      const { deletedRequestsCount, deletedAttachmentsCount } = await purgeUserStorageFiles(
-        supabaseAdmin,
-        userId
-      );
+      const { retainedRequestsCount, deletedAttachmentsCount, archivedRecordSaved } =
+        await purgeAttachmentsAndRetainRecordsForDeletion({
+          supabaseAdmin,
+          userId,
+          email: authLookup.user.email ?? null,
+          deletedBy: 'app_manager',
+        });
 
       await supabaseAdmin.from('audit_logs').insert({
         actor_id: managerUserId,
@@ -624,8 +728,10 @@ async function handlePostAction(
         request_id: null,
         metadata: {
           role: targetProfile?.role ?? 'unknown',
-          deleted_requests_count: deletedRequestsCount,
+          ...(targetProfile?.barangay_id ? { barangay_id: targetProfile.barangay_id } : {}),
+          retained_requests_count: retainedRequestsCount,
           deleted_attachments_count: deletedAttachmentsCount,
+          record_archived: archivedRecordSaved,
         },
       });
 
@@ -637,8 +743,9 @@ async function handlePostAction(
       return {
         ok: true,
         action: 'delete_user',
-        message: 'Account and private uploaded requirement files were permanently deleted.',
-        deletedRequestsCount,
+        message:
+          'Account deleted and private uploaded attachments permanently erased. Non-attachment transaction records were preserved.',
+        deletedRequestsCount: 0,
         deletedAttachmentsCount,
       };
     }
@@ -972,12 +1079,119 @@ async function handlePostAction(
       };
     }
 
+    case 'create_document_type': {
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const fee = body.fee;
+      const processingDays =
+        typeof body.processingDays === 'number' && Number.isInteger(body.processingDays)
+          ? body.processingDays
+          : 1;
+      const isActive = body.isActive === false ? false : true;
+      const description =
+        typeof body.description === 'string' ? body.description.trim().slice(0, 600) : '';
+      const requiredDocs =
+        body.requiredDocs !== undefined ? parseRequiredDocsInput(body.requiredDocs) : [];
+
+      if (name.length < 3 || name.length > 120) {
+        throw new HttpError(
+          400,
+          'invalid_name',
+          'Document name must be between 3 and 120 characters.'
+        );
+      }
+      if (typeof fee !== 'number' || !Number.isFinite(fee) || fee < 0 || fee > 100000) {
+        throw new HttpError(
+          400,
+          'invalid_fee',
+          'Fee must be a non-negative number up to PHP 100,000.'
+        );
+      }
+      if (processingDays < 0 || processingDays > 60) {
+        throw new HttpError(
+          400,
+          'invalid_processing_days',
+          'Estimated processing time must be between 0 and 60 working days.'
+        );
+      }
+
+      const roundedFee = Math.round(fee * 100) / 100;
+
+      let { data: created, error: createError } = await supabaseAdmin
+        .from('document_types')
+        .insert({
+          barangay_id: null,
+          name,
+          description,
+          fee: roundedFee,
+          processing_days: processingDays,
+          required_docs: requiredDocs,
+          is_active: isActive,
+        })
+        .select('id, name')
+        .single();
+
+      // Graceful fallback if migration 010 columns aren't applied yet.
+      if (createError && (createError.code === '42703' || createError.code === 'PGRST204')) {
+        const retry = await supabaseAdmin
+          .from('document_types')
+          .insert({
+            name,
+            description,
+            fee: roundedFee,
+            required_docs: requiredDocs,
+            is_active: isActive,
+          })
+          .select('id, name')
+          .single();
+        created = retry.data;
+        createError = retry.error;
+      }
+
+      if (createError || !created) {
+        if (createError?.code === '23505') {
+          throw new HttpError(
+            409,
+            'duplicate_document_type',
+            'A default document type with this name already exists.'
+          );
+        }
+        throw new HttpError(
+          500,
+          'document_type_create_failed',
+          'Unable to create default document type.'
+        );
+      }
+
+      await supabaseAdmin.from('audit_logs').insert({
+        actor_id: managerUserId,
+        action: 'manager_document_type_created',
+        request_id: null,
+        metadata: {
+          document_type_id: created.id,
+          name: created.name,
+          fee: roundedFee,
+          processing_days: processingDays,
+          is_active: isActive,
+        },
+      });
+
+      return {
+        ok: true,
+        action: 'create_document_type',
+        message: `Added default document type "${created.name}".`,
+      };
+    }
+
     case 'update_document_type': {
       const documentTypeId = assertUuid(body.documentTypeId, 'documentTypeId');
       const fee = body.fee;
       const isActive = body.isActive;
       const description =
-        typeof body.description === 'string' ? body.description.trim().slice(0, 500) : undefined;
+        typeof body.description === 'string' ? body.description.trim().slice(0, 600) : undefined;
+      const processingDays =
+        body.processingDays !== undefined ? body.processingDays : undefined;
+      const requiredDocs =
+        body.requiredDocs !== undefined ? parseRequiredDocsInput(body.requiredDocs) : undefined;
 
       if (typeof fee !== 'number' || !Number.isFinite(fee) || fee < 0 || fee > 100000) {
         throw new HttpError(
@@ -989,18 +1203,51 @@ async function handlePostAction(
       if (typeof isActive !== 'boolean') {
         throw new HttpError(400, 'invalid_is_active', 'isActive must be a boolean.');
       }
+      if (
+        processingDays !== undefined &&
+        (typeof processingDays !== 'number' ||
+          !Number.isInteger(processingDays) ||
+          processingDays < 0 ||
+          processingDays > 60)
+      ) {
+        throw new HttpError(
+          400,
+          'invalid_processing_days',
+          'Estimated processing time must be a whole number between 0 and 60 working days.'
+        );
+      }
 
       const roundedFee = Math.round(fee * 100) / 100;
-      const { data: updated, error: updateError } = await supabaseAdmin
+      const patch: Database['public']['Tables']['document_types']['Update'] = {
+        fee: roundedFee,
+        is_active: isActive,
+        ...(description !== undefined ? { description } : {}),
+        ...(processingDays !== undefined ? { processing_days: processingDays } : {}),
+        ...(requiredDocs !== undefined ? { required_docs: requiredDocs } : {}),
+      };
+
+      let { data: updated, error: updateError } = await supabaseAdmin
         .from('document_types')
-        .update({
-          fee: roundedFee,
-          is_active: isActive,
-          ...(description !== undefined ? { description } : {}),
-        })
+        .update(patch)
         .eq('id', documentTypeId)
         .select('id, name')
         .maybeSingle();
+
+      if (updateError && (updateError.code === '42703' || updateError.code === 'PGRST204')) {
+        const retry = await supabaseAdmin
+          .from('document_types')
+          .update({
+            fee: roundedFee,
+            is_active: isActive,
+            ...(description !== undefined ? { description } : {}),
+            ...(requiredDocs !== undefined ? { required_docs: requiredDocs } : {}),
+          })
+          .eq('id', documentTypeId)
+          .select('id, name')
+          .maybeSingle();
+        updated = retry.data;
+        updateError = retry.error;
+      }
 
       if (updateError) {
         throw new HttpError(
@@ -1020,6 +1267,7 @@ async function handlePostAction(
         metadata: {
           document_type_id: documentTypeId,
           fee: roundedFee,
+          ...(processingDays !== undefined ? { processing_days: processingDays } : {}),
           is_active: isActive,
         },
       });

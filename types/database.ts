@@ -1,6 +1,6 @@
 /**
  * Shared TypeScript types mirroring the PostgreSQL schema in
- * `supabase/migrations/001_schema.sql` through `008_oauth_profile_onboarding.sql`.
+ * `supabase/migrations/001_schema.sql` through `010_barangay_document_customization.sql`.
  *
  * Compatible with `@supabase/supabase-js` v2 generics (`createClient<Database>`).
  */
@@ -41,10 +41,13 @@ export type AuditAction =
   | 'payment_verified'
   | 'payment_rejected'
   | 'barangay_updated'
+  | 'document_catalog_updated'
+  | 'requirement_catalog_updated'
   | 'manager_role_updated'
   | 'manager_barangay_assigned'
   | 'manager_admin_request_updated'
   | 'manager_barangay_toggled'
+  | 'manager_document_type_created'
   | 'manager_document_type_updated'
   | 'manager_user_deleted';
 
@@ -201,30 +204,108 @@ export interface Database {
       document_types: {
         Row: {
           id: string;
+          barangay_id: string | null;
           name: string;
           description: string;
           fee: number;
+          processing_days: number;
           required_docs: RequiredDocSpec[];
           is_active: boolean;
           created_at: string;
         };
         Insert: {
           id?: string;
+          barangay_id?: string | null;
           name: string;
           description?: string;
           fee?: number;
+          processing_days?: number;
           required_docs?: RequiredDocSpec[];
           is_active?: boolean;
           created_at?: string;
         };
         Update: {
           id?: string;
+          barangay_id?: string | null;
           name?: string;
           description?: string;
           fee?: number;
+          processing_days?: number;
           required_docs?: RequiredDocSpec[];
           is_active?: boolean;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      barangay_document_configs: {
+        Row: {
+          id: string;
+          barangay_id: string;
+          document_type_id: string;
+          is_enabled: boolean;
+          custom_name: string | null;
+          custom_description: string | null;
+          fee: number | null;
+          processing_days: number | null;
+          required_docs: RequiredDocSpec[] | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          barangay_id: string;
+          document_type_id: string;
+          is_enabled?: boolean;
+          custom_name?: string | null;
+          custom_description?: string | null;
+          fee?: number | null;
+          processing_days?: number | null;
+          required_docs?: RequiredDocSpec[] | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          barangay_id?: string;
+          document_type_id?: string;
+          is_enabled?: boolean;
+          custom_name?: string | null;
+          custom_description?: string | null;
+          fee?: number | null;
+          processing_days?: number | null;
+          required_docs?: RequiredDocSpec[] | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      barangay_requirements: {
+        Row: {
+          id: string;
+          barangay_id: string;
+          key: string;
+          label: string;
+          description: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          barangay_id: string;
+          key: string;
+          label: string;
+          description?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          barangay_id?: string;
+          key?: string;
+          label?: string;
+          description?: string;
+          created_at?: string;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -258,12 +339,19 @@ export interface Database {
       requests: {
         Row: {
           id: string;
-          resident_id: string;
+          resident_id: string | null;
+          resident_full_name: string | null;
+          resident_address: string | null;
+          resident_contact_number: string | null;
+          resident_account_deleted: boolean;
           document_type_id: string;
           purpose: string;
           status: RequestStatus;
           rejection_reason: string | null;
           pickup_slot_id: string | null;
+          estimated_pickup_date: string | null;
+          processing_days_snapshot: number;
+          required_docs_snapshot: RequiredDocSpec[] | null;
           qr_token: string | null;
           reviewed_by: string | null;
           completed_at: string | null;
@@ -282,12 +370,19 @@ export interface Database {
         };
         Insert: {
           id?: string;
-          resident_id: string;
+          resident_id?: string | null;
+          resident_full_name?: string | null;
+          resident_address?: string | null;
+          resident_contact_number?: string | null;
+          resident_account_deleted?: boolean;
           document_type_id: string;
           purpose: string;
           status?: RequestStatus;
           rejection_reason?: string | null;
           pickup_slot_id?: string | null;
+          estimated_pickup_date?: string | null;
+          processing_days_snapshot?: number;
+          required_docs_snapshot?: RequiredDocSpec[] | null;
           qr_token?: string | null;
           reviewed_by?: string | null;
           completed_at?: string | null;
@@ -306,12 +401,19 @@ export interface Database {
         };
         Update: {
           id?: string;
-          resident_id?: string;
+          resident_id?: string | null;
+          resident_full_name?: string | null;
+          resident_address?: string | null;
+          resident_contact_number?: string | null;
+          resident_account_deleted?: boolean;
           document_type_id?: string;
           purpose?: string;
           status?: RequestStatus;
           rejection_reason?: string | null;
           pickup_slot_id?: string | null;
+          estimated_pickup_date?: string | null;
+          processing_days_snapshot?: number;
+          required_docs_snapshot?: RequiredDocSpec[] | null;
           qr_token?: string | null;
           reviewed_by?: string | null;
           completed_at?: string | null;
@@ -402,6 +504,7 @@ export interface Database {
         Row: {
           id: number;
           actor_id: string | null;
+          barangay_id: string | null;
           action: string;
           request_id: string | null;
           metadata: Record<string, Json | undefined>;
@@ -410,6 +513,7 @@ export interface Database {
         Insert: {
           id?: never;
           actor_id?: string | null;
+          barangay_id?: string | null;
           action: string;
           request_id?: string | null;
           metadata?: Record<string, Json | undefined>;
@@ -418,6 +522,7 @@ export interface Database {
         Update: {
           id?: never;
           actor_id?: never;
+          barangay_id?: never;
           action?: never;
           request_id?: never;
           metadata?: never;
@@ -452,6 +557,53 @@ export interface Database {
         };
         Relationships: [];
       };
+      deleted_account_records: {
+        Row: {
+          id: string;
+          original_user_id: string;
+          full_name: string;
+          email: string | null;
+          address: string;
+          contact_number: string;
+          role: UserRole;
+          barangay_id: string | null;
+          barangay_name: string | null;
+          city_municipality: string | null;
+          province: string | null;
+          region: string | null;
+          privacy_consent_at: string | null;
+          account_created_at: string | null;
+          deleted_by: 'self' | 'app_manager';
+          retained_requests_count: number;
+          purged_attachments_count: number;
+          deleted_at: string;
+        };
+        Insert: {
+          id?: string;
+          original_user_id: string;
+          full_name: string;
+          email?: string | null;
+          address?: string;
+          contact_number?: string;
+          role?: UserRole;
+          barangay_id?: string | null;
+          barangay_name?: string | null;
+          city_municipality?: string | null;
+          province?: string | null;
+          region?: string | null;
+          privacy_consent_at?: string | null;
+          account_created_at?: string | null;
+          deleted_by?: 'self' | 'app_manager';
+          retained_requests_count?: number;
+          purged_attachments_count?: number;
+          deleted_at?: string;
+        };
+        Update: {
+          id?: string;
+          full_name?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -462,6 +614,10 @@ export interface Database {
       is_admin: {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
+      };
+      current_user_barangay_id: {
+        Args: Record<PropertyKey, never>;
+        Returns: string | null;
       };
       book_pickup_slot: {
         Args: {
@@ -559,6 +715,41 @@ export type ProfileUpdate = Pick<
 >;
 
 export type DocumentType = Database['public']['Tables']['document_types']['Row'];
+export type BarangayDocumentConfig =
+  Database['public']['Tables']['barangay_document_configs']['Row'];
+export type BarangayRequirement = Database['public']['Tables']['barangay_requirements']['Row'];
+
+/** Resolved document definition for a specific barangay (global default + override, or barangay custom). */
+export interface EffectiveDocumentType {
+  id: string;
+  name: string;
+  description: string;
+  fee: number;
+  processingDays: number;
+  requiredDocs: RequiredDocSpec[];
+  isEnabled: boolean;
+  isGlobalDefault: boolean;
+  isCustomized: boolean;
+  barangayId: string | null;
+  globalDefaults?: {
+    name: string;
+    description: string;
+    fee: number;
+    processingDays: number;
+    requiredDocs: RequiredDocSpec[];
+    isActive: boolean;
+  };
+}
+
+/** Requirement catalog item with the list of document IDs that currently require it. */
+export interface BarangayRequirementItem {
+  key: string;
+  label: string;
+  description: string;
+  isCustom: boolean;
+  id?: string;
+  assignedDocumentIds: string[];
+}
 export type PickupSlot = Database['public']['Tables']['pickup_slots']['Row'];
 export type PickupSlotInsert = Pick<
   Database['public']['Tables']['pickup_slots']['Insert'],
@@ -585,6 +776,7 @@ export type DocumentRequest = Database['public']['Tables']['requests']['Row'];
 export type RequestAttachment = Database['public']['Tables']['request_attachments']['Row'];
 export type AuditLog = Database['public']['Tables']['audit_logs']['Row'];
 export type UserPushToken = Database['public']['Tables']['user_push_tokens']['Row'];
+export type DeletedAccountRecord = Database['public']['Tables']['deleted_account_records']['Row'];
 
 /** Hydrated request row returned by list/detail queries with joined relations. */
 export interface RequestWithDetails extends DocumentRequest {
@@ -652,6 +844,7 @@ export interface DeleteAccountPayload {
 export interface DeleteAccountResponse {
   ok: true;
   deletedRequestsCount: number;
+  retainedRequestsCount?: number;
   deletedAttachmentsCount: number;
   auditLogged: boolean;
 }
@@ -731,6 +924,58 @@ export interface ManagerOverviewMetrics {
   };
 }
 
+export interface ManagerDailyBucket {
+  date: string;
+  requests: number;
+  registrations: number;
+}
+
+export interface ManagerDocumentTypeStat {
+  id: string;
+  name: string;
+  fee: number;
+  count: number;
+  completedCount: number;
+  verifiedRevenue: number;
+}
+
+export interface ManagerBarangayStat {
+  id: string;
+  name: string;
+  cityMunicipality: string;
+  isActive: boolean;
+  userCount: number;
+  requestCount: number;
+  completedCount: number;
+}
+
+export interface ManagerAnalyticsSummary {
+  deletedAccountsCount: number;
+  emailConfirmedUsers: number;
+  completionRatePct: number;
+  rejectionRatePct: number;
+  verifiedRevenueTotal: number;
+  paymentMethods: {
+    cash: number;
+    gcash: number;
+  };
+  paymentStatuses: {
+    unpaid: number;
+    submitted: number;
+    verified: number;
+    rejected: number;
+    waived: number;
+  };
+  adminRequestsByStatus: {
+    pending: number;
+    approved: number;
+    rejected: number;
+  };
+  dailyTrend14d: ManagerDailyBucket[];
+  documentTypeStats: ManagerDocumentTypeStat[];
+  topBarangays: ManagerBarangayStat[];
+}
+
 export interface ManagerAuditEntry {
   id: number;
   action: string;
@@ -744,6 +989,7 @@ export interface AppManagerDashboardResponse {
   ok: true;
   generatedAt: string;
   metrics: ManagerOverviewMetrics;
+  analytics?: ManagerAnalyticsSummary;
   users: ManagerUserRecord[];
   adminRequests: BarangayAdminRequestRow[];
   barangays: ManagerBarangaySummary[];
@@ -765,11 +1011,22 @@ export type AppManagerActionPayload =
     }
   | { action: 'toggle_barangay'; barangayId: string; isActive: boolean }
   | {
+      action: 'create_document_type';
+      name: string;
+      description?: string;
+      fee: number;
+      processingDays: number;
+      isActive?: boolean;
+      requiredDocs: RequiredDocSpec[];
+    }
+  | {
       action: 'update_document_type';
       documentTypeId: string;
       fee: number;
       isActive: boolean;
       description?: string;
+      processingDays?: number;
+      requiredDocs?: RequiredDocSpec[];
     }
   | { action: 'run_retention_purge'; dryRun?: boolean; retentionDays?: number };
 

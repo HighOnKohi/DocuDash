@@ -1,10 +1,11 @@
-import type { AuditAction, AuditLog, Json } from '@/types/database';
+import type { AuditAction, AuditLog, DeletedAccountRecord, Json } from '@/types/database';
 
 import { getSupabaseClient, requireAuthenticatedUserId, toServiceError } from './supabase';
 
 export interface AppendAuditLogInput {
   action: AuditAction;
   requestId?: string | null;
+  barangayId?: string | null;
   metadata?: Record<string, Json | undefined>;
 }
 
@@ -28,12 +29,16 @@ export interface ListAuditLogsFilters {
 export async function appendAuditLog(input: AppendAuditLogInput): Promise<void> {
   const actorId = await requireAuthenticatedUserId();
   const supabase = getSupabaseClient();
+  const metadata = {
+    ...(input.metadata ?? {}),
+    ...(input.barangayId ? { barangay_id: input.barangayId } : {}),
+  };
 
   const { error } = await supabase.from('audit_logs').insert({
     actor_id: actorId,
     action: input.action,
     request_id: input.requestId ?? null,
-    metadata: input.metadata ?? {},
+    metadata,
   });
 
   if (error) {
@@ -72,4 +77,61 @@ export async function listAuditLogs(filters: ListAuditLogsFilters = {}): Promise
   }
 
   return data ?? [];
+}
+
+/**
+ * Lists archived non-attachment records of deleted accounts (staff/admin only).
+ * Returns an empty array cleanly if migration `009_retain_deleted_account_records.sql`
+ * has not yet been applied in Supabase.
+ */
+export async function listDeletedAccountRecords(limit = 100): Promise<DeletedAccountRecord[]> {
+  const supabase = getSupabaseClient();
+  const capped = Math.min(Math.max(limit, 1), 300);
+
+  const { data, error } = await supabase
+    .from('deleted_account_records')
+    .select('*')
+    .order('deleted_at', { ascending: false })
+    .limit(capped);
+
+  if (error) {
+    const code = (error as { code?: string }).code;
+    if (code === '42P01' || code === 'PGRST205') {
+      return [];
+    }
+    throw toServiceError(error, 'Unable to load retained deleted-account records.');
+  }
+
+  return data ?? [];
+}
+
+/**
+ * Subscribes to live `INSERT` events on `public.audit_logs` (staff/admin only;
+ * Supabase Realtime enforces RLS on delivered events).
+ */
+export function subscribeToAuditLogs(
+  onChange: () => void,
+  options: { requestId?: string } = {}
+): () => void {
+  const supabase = getSupabaseClient();
+  const filter = options.requestId ? `request_id=eq.${options.requestId}` : undefined;
+  const channel = supabase
+    .channel(`audit-logs-${options.requestId ?? 'all'}-${Date.now()}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'audit_logs',
+        ...(filter ? { filter } : {}),
+      },
+      () => {
+        onChange();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
 }

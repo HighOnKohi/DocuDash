@@ -9,7 +9,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'glass';
-export type ButtonSize = 'md' | 'sm';
+export type ButtonSize = 'lg' | 'md' | 'sm';
 
 export interface ButtonProps {
   label: string;
@@ -97,8 +97,13 @@ export function Button({
 
   const styles = variantStyles[variant];
   const isDisabled = disabled || loading;
-  const sizeClass = size === 'sm' ? 'min-h-[38px] px-3.5 py-2' : 'min-h-[46px] px-5 py-3';
-  const textSizeClass = size === 'sm' ? 'text-sm' : 'text-base';
+  const sizeClass =
+    size === 'sm'
+      ? 'min-h-[38px] px-3.5 py-2'
+      : size === 'lg'
+        ? 'min-h-[54px] px-6 py-3.5'
+        : 'min-h-[46px] px-5 py-3';
+  const textSizeClass = size === 'sm' ? 'text-sm' : size === 'lg' ? 'text-base font-bold' : 'text-base';
   const primaryWebSheen =
     variant === 'primary' && Platform.OS === 'web'
       ? ({
@@ -115,7 +120,7 @@ export function Button({
       ) : icon ? (
         <MaterialIcons
           name={icon}
-          size={size === 'sm' ? 18 : 20}
+          size={size === 'sm' ? 18 : size === 'lg' ? 22 : 20}
           color={styles.iconColor}
           accessibilityElementsHidden
           importantForAccessibility="no"

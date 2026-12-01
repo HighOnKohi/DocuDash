@@ -14,14 +14,15 @@ export const unstable_settings = {
  * tab routes (`href: null`) and provides proper back-stack navigation.
  */
 export default function ResidentStackLayout() {
-  const { colors } = useTheme();
+  const { colors, glassEffectsEnabled } = useTheme();
 
   return (
     <Stack
       screenOptions={{
         headerShown: false,
         contentStyle: {
-          backgroundColor: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent',
+          backgroundColor:
+            Platform.OS !== 'web' && glassEffectsEnabled ? 'transparent' : colors.surfaceMuted,
         },
       }}
     >

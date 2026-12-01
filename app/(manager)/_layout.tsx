@@ -22,14 +22,20 @@ interface NavItem {
   label: string;
   shortLabel: string;
   icon: MaterialIconName;
-  href: '/(manager)' | '/(manager)/users' | '/(manager)/barangays' | '/(manager)/system';
+  href:
+    | '/(manager)'
+    | '/(manager)/users'
+    | '/(manager)/barangays'
+    | '/(manager)/analytics'
+    | '/(manager)/audit'
+    | '/(manager)/system';
   isActive: (pathname: string) => boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
   {
     label: 'Overview',
-    shortLabel: 'Overview',
+    shortLabel: 'Home',
     icon: 'admin-panel-settings',
     href: '/(manager)',
     isActive: (pathname) => pathname === '/' || pathname === '/(manager)',
@@ -42,15 +48,29 @@ const NAV_ITEMS: NavItem[] = [
     isActive: (pathname) => pathname.startsWith('/users'),
   },
   {
-    label: 'Barangays & Admin Requests',
-    shortLabel: 'Barangays',
+    label: 'Barangays & Requests',
+    shortLabel: 'LGU',
     icon: 'account-balance',
     href: '/(manager)/barangays',
     isActive: (pathname) => pathname.startsWith('/barangays'),
   },
   {
+    label: 'Analytics & Stats',
+    shortLabel: 'Stats',
+    icon: 'bar-chart',
+    href: '/(manager)/analytics',
+    isActive: (pathname) => pathname.startsWith('/analytics'),
+  },
+  {
+    label: 'Audit Trail',
+    shortLabel: 'Audit',
+    icon: 'history',
+    href: '/(manager)/audit',
+    isActive: (pathname) => pathname.startsWith('/audit'),
+  },
+  {
     label: 'Platform & RA 10173',
-    shortLabel: 'Platform',
+    shortLabel: 'System',
     icon: 'tune',
     href: '/(manager)/system',
     isActive: (pathname) => pathname.startsWith('/system'),
@@ -66,7 +86,7 @@ export default function ManagerLayout() {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const { isAuthenticated, isAppManager, isStaff, signOut } = useAuth();
-  const { colors } = useTheme();
+  const { colors, glassEffectsEnabled } = useTheme();
   const portalContentRef = useRef<ComponentRef<typeof View> | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -196,7 +216,10 @@ export default function ManagerLayout() {
   return (
     <View
       className="flex-1"
-      style={{ backgroundColor: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent' }}
+      style={{
+        backgroundColor:
+          Platform.OS !== 'web' && glassEffectsEnabled ? 'transparent' : colors.surfaceMuted,
+      }}
     >
       <GlassSurface
         intensity="regular"
@@ -254,7 +277,7 @@ export default function ManagerLayout() {
       </GlassBlurTarget>
 
       <FloatingPillNavBar
-        maxWidth={460}
+        maxWidth={540}
         blurTarget={portalContentRef}
         items={NAV_ITEMS.map((item) => ({
           key: item.href,

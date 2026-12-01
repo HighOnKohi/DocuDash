@@ -196,10 +196,12 @@ const MOBILE_TAB_ITEMS: {
 
 export default function ResidentTabsLayout() {
   const { width } = useWindowDimensions();
-  const { colors } = useTheme();
+  const { colors, glassEffectsEnabled } = useTheme();
   const segments = useSegments();
   const tabsContentRef = useRef<ComponentRef<typeof View> | null>(null);
   const isDesktop = width >= DESKTOP_BREAKPOINT;
+  const sceneBackground =
+    Platform.OS !== 'web' && glassEffectsEnabled ? 'transparent' : colors.surfaceMuted;
 
   const lastSegment = segments[segments.length - 1];
   const activeTabKey: 'index' | 'request-new' | 'profile' =
@@ -224,7 +226,7 @@ export default function ResidentTabsLayout() {
         headerShown: false,
         tabBarPosition: isDesktop ? 'left' : 'bottom',
         sceneStyle: {
-          backgroundColor: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent',
+          backgroundColor: sceneBackground,
         },
       }}
     >
@@ -275,7 +277,7 @@ export default function ResidentTabsLayout() {
   }
 
   return (
-    <View className="flex-1" style={{ backgroundColor: 'transparent' }}>
+    <View className="flex-1" style={{ backgroundColor: sceneBackground }}>
       <GlassBlurTarget targetRef={tabsContentRef} style={{ flex: 1 }}>
         {tabsNavigator}
       </GlassBlurTarget>

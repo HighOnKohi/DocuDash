@@ -22,6 +22,7 @@ import {
 } from '@/components/PhilippineBarangayPicker';
 import { SettingsButton } from '@/components/SettingsModal';
 import { Banner } from '@/components/StateView';
+import { sanitizePhoneInput, validatePhilippinePhoneNumber } from '@/constants/phone';
 import { useTheme } from '@/contexts/ThemeContext';
 import { submitBarangayAdminRequest } from '@/services/barangayService';
 import { toServiceError } from '@/services/supabase';
@@ -95,8 +96,9 @@ export default function BarangayAdminRequestScreen() {
       setErrorMessage('Please enter your official email address.');
       return;
     }
-    if (!contactNumber.trim()) {
-      setErrorMessage('Please enter a contact number.');
+    const phoneCheck = validatePhilippinePhoneNumber(contactNumber);
+    if (!phoneCheck.ok) {
+      setErrorMessage(phoneCheck.error);
       return;
     }
 
@@ -113,7 +115,7 @@ export default function BarangayAdminRequestScreen() {
         applicantName: applicantName.trim(),
         applicantPosition: applicantPosition.trim(),
         applicantEmail: applicantEmail.trim(),
-        contactNumber: contactNumber.trim(),
+        contactNumber: phoneCheck.normalized,
         notes: notes.trim() || null,
       });
 
@@ -214,8 +216,6 @@ export default function BarangayAdminRequestScreen() {
                   DocuDash onboarding team for verification.
                 </Text>
               </View>
-
-              {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
               {/* 1. Barangay Details */}
               <View className="gap-3">
@@ -363,10 +363,11 @@ export default function BarangayAdminRequestScreen() {
                   <Text className="text-xs font-semibold text-primary">Contact Number</Text>
                   <TextInput
                     value={contactNumber}
-                    onChangeText={setContactNumber}
-                    placeholder="09171234567"
+                    onChangeText={(value) => setContactNumber(sanitizePhoneInput(value))}
+                    placeholder="09178246109"
                     placeholderTextColor={colors.inkSubtle}
                     keyboardType="phone-pad"
+                    maxLength={13}
                     editable={!submitting}
                     className="mt-1 min-h-[26px] p-0 text-base font-medium text-ink"
                   />
@@ -389,6 +390,8 @@ export default function BarangayAdminRequestScreen() {
                   />
                 </View>
               </View>
+
+              {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
               <Pressable
                 onPress={() => void handleSubmit()}

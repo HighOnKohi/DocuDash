@@ -22,7 +22,15 @@ interface NavItem {
   label: string;
   shortLabel: string;
   icon: MaterialIconName;
-  href: '/(admin)' | '/(admin)/schedules' | '/(admin)/scanner' | '/(admin)/barangay';
+  href:
+    | '/(admin)'
+    | '/(admin)/documents'
+    | '/(admin)/schedules'
+    | '/(admin)/scanner'
+    | '/(admin)/analytics'
+    | '/(admin)/audit'
+    | '/(admin)/barangay';
+  showInMobileBar?: boolean;
   isActive: (pathname: string) => boolean;
 }
 
@@ -32,31 +40,61 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Queue',
     icon: 'inbox',
     href: '/(admin)',
+    showInMobileBar: true,
     isActive: (pathname) =>
       pathname === '/' || pathname === '/(admin)' || pathname.startsWith('/requests/'),
   },
   {
-    label: 'Pickup Schedules',
-    shortLabel: 'Schedules',
-    icon: 'event-note',
-    href: '/(admin)/schedules',
-    isActive: (pathname) => pathname.startsWith('/schedules'),
+    label: 'Document Settings',
+    shortLabel: 'Docs',
+    icon: 'description',
+    href: '/(admin)/documents',
+    showInMobileBar: true,
+    isActive: (pathname) => pathname.startsWith('/documents'),
   },
   {
     label: 'QR Pickup Scanner',
-    shortLabel: 'Scanner',
+    shortLabel: 'Scan',
     icon: 'qr-code-scanner',
     href: '/(admin)/scanner',
+    showInMobileBar: true,
     isActive: (pathname) => pathname.startsWith('/scanner'),
+  },
+  {
+    label: 'Analytics & Stats',
+    shortLabel: 'Stats',
+    icon: 'bar-chart',
+    href: '/(admin)/analytics',
+    showInMobileBar: true,
+    isActive: (pathname) => pathname.startsWith('/analytics'),
+  },
+  {
+    label: 'Audit Trail',
+    shortLabel: 'Audit',
+    icon: 'history',
+    href: '/(admin)/audit',
+    showInMobileBar: true,
+    isActive: (pathname) => pathname.startsWith('/audit'),
   },
   {
     label: 'Barangay Office',
     shortLabel: 'Office',
     icon: 'account-balance',
     href: '/(admin)/barangay',
+    showInMobileBar: true,
     isActive: (pathname) => pathname.startsWith('/barangay'),
   },
+  {
+    label: 'Pickup Schedules',
+    shortLabel: 'Slots',
+    icon: 'event-note',
+    href: '/(admin)/schedules',
+    showInMobileBar: false,
+    isActive: (pathname) => pathname.startsWith('/schedules'),
+  },
 ];
+
+const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.showInMobileBar);
 
 /**
  * Barangay Admin Web Portal layout.
@@ -70,7 +108,7 @@ export default function AdminLayout() {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const { isAuthenticated, isAppManager, isStaff, profile, user, signOut } = useAuth();
-  const { colors } = useTheme();
+  const { colors, glassEffectsEnabled } = useTheme();
   const portalContentRef = useRef<ComponentRef<typeof View> | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
@@ -226,7 +264,10 @@ export default function AdminLayout() {
   return (
     <View
       className="flex-1"
-      style={{ backgroundColor: Platform.OS === 'web' ? colors.surfaceMuted : 'transparent' }}
+      style={{
+        backgroundColor:
+          Platform.OS !== 'web' && glassEffectsEnabled ? 'transparent' : colors.surfaceMuted,
+      }}
     >
       <GlassSurface
         intensity="regular"
@@ -287,9 +328,9 @@ export default function AdminLayout() {
       </GlassBlurTarget>
 
       <FloatingPillNavBar
-        maxWidth={460}
+        maxWidth={540}
         blurTarget={portalContentRef}
-        items={NAV_ITEMS.map((item) => ({
+        items={MOBILE_NAV_ITEMS.map((item) => ({
           key: item.href,
           label: item.shortLabel,
           icon: item.icon,

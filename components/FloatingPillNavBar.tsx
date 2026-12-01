@@ -41,6 +41,7 @@ export interface FloatingPillNavBarProps {
 interface FloatingPillTabItemProps {
   item: FloatingPillNavItem;
   showStaticPill: boolean;
+  compact: boolean;
   primaryColor: string;
   inactiveIconColor: string;
   isDark: boolean;
@@ -49,6 +50,7 @@ interface FloatingPillTabItemProps {
 function FloatingPillTabItem({
   item,
   showStaticPill,
+  compact,
   primaryColor,
   inactiveIconColor,
   isDark,
@@ -83,7 +85,9 @@ function FloatingPillTabItem({
         accessibilityRole="tab"
         accessibilityState={{ selected: item.active }}
         accessibilityLabel={item.accessibilityLabel ?? item.label}
-        className="min-h-[50px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-2.5 py-1.5"
+        className={`min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-1.5 ${
+          compact ? 'px-1' : 'px-2.5'
+        }`}
         style={({ pressed }) => [
           showStaticPill && item.active ? { backgroundColor: primaryColor } : null,
           !item.active && pressed
@@ -98,13 +102,15 @@ function FloatingPillTabItem({
         <Animated.View style={iconAnimatedStyle}>
           <MaterialIcons
             name={item.icon}
-            size={20}
+            size={compact ? 18 : 20}
             color={item.active ? '#FFFFFF' : inactiveIconColor}
           />
         </Animated.View>
         <Text
           numberOfLines={1}
-          className={`text-[11px] leading-tight ${
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
+          className={`${compact ? 'text-[10px]' : 'text-[11px]'} leading-tight ${
             item.active ? 'font-bold text-white' : 'font-semibold text-ink-muted'
           }`}
         >
@@ -133,8 +139,9 @@ export function FloatingPillNavBar({
     0,
     items.findIndex((item) => item.active)
   );
-  const gapSize = 4;
   const tabCount = items.length;
+  const compact = tabCount >= 5;
+  const gapSize = compact ? 2 : 4;
   const tabWidth =
     rowWidth > 0 && tabCount > 0 ? (rowWidth - gapSize * (tabCount - 1)) / tabCount : 0;
 
@@ -161,7 +168,7 @@ export function FloatingPillNavBar({
     if (tabWidth > 0) {
       indicatorX.value = withSpring(activeIndex * (tabWidth + gapSize), SPRING_FLUID);
     }
-  }, [activeIndex, tabWidth, indicatorX]);
+  }, [activeIndex, tabWidth, gapSize, indicatorX]);
 
   const indicatorAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: indicatorX.value }],
@@ -175,8 +182,8 @@ export function FloatingPillNavBar({
       pointerEvents="box-none"
       style={{
         position: 'absolute',
-        left: 16,
-        right: 16,
+        left: compact ? 10 : 16,
+        right: compact ? 10 : 16,
         bottom: Math.max(insets.bottom, 12) + 8,
         zIndex: 50,
         alignItems: 'center',
@@ -193,7 +200,7 @@ export function FloatingPillNavBar({
             interactive
             borderRadius={9999}
             blurTarget={blurTarget}
-            style={{ width: '100%', padding: 6 }}
+            style={{ width: '100%', padding: compact ? 4 : 6 }}
           >
             <View
               onLayout={(event) => {
@@ -233,6 +240,7 @@ export function FloatingPillNavBar({
                   key={item.key}
                   item={item}
                   showStaticPill={!hasMeasured}
+                  compact={compact}
                   primaryColor={colors.primary}
                   inactiveIconColor={colors.inkMuted}
                   isDark={isDark}

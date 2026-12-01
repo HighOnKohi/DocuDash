@@ -202,12 +202,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (!requestRow) {
       throw new HttpError(404, 'request_not_found', 'Document request not found.');
     }
+    if (!requestRow.resident_id) {
+      throw new HttpError(
+        409,
+        'resident_account_deleted',
+        'This resident account has been deleted, so notifications cannot be sent.'
+      );
+    }
+
+    const residentUserId = requestRow.resident_id;
 
     const [residentResult, docTypeResult, slotResult, authUserResult] = await Promise.all([
       supabaseAdmin
         .from('profiles')
         .select('id, full_name')
-        .eq('id', requestRow.resident_id)
+        .eq('id', residentUserId)
         .single(),
       supabaseAdmin
         .from('document_types')
@@ -221,7 +230,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
             .eq('id', requestRow.pickup_slot_id)
             .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
-      supabaseAdmin.auth.admin.getUserById(requestRow.resident_id),
+      supabaseAdmin.auth.admin.getUserById(residentUserId),
     ]);
 
     if (residentResult.error || !residentResult.data || docTypeResult.error || !docTypeResult.data) {
@@ -267,7 +276,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const { data: tokenRows, error: tokenLookupError } = await supabaseAdmin
         .from('user_push_tokens')
         .select('expo_push_token')
-        .eq('user_id', requestRow.resident_id);
+        .eq('user_id', residentUserId);
 
       if (!tokenLookupError && tokenRows && tokenRows.length > 0) {
         const tokens = tokenRows.map((row) => row.expo_push_token);

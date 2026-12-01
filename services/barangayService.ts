@@ -1,5 +1,6 @@
 import { Linking, Platform } from 'react-native';
 
+import { validatePhilippinePhoneNumber } from '@/constants/phone';
 import type {
   ApiErrorResponse,
   Barangay,
@@ -153,7 +154,16 @@ export async function updateBarangayOffice(
     payload.gcash_account_name = updates.gcash_account_name?.trim() || null;
   }
   if (updates.gcash_account_number !== undefined) {
-    payload.gcash_account_number = updates.gcash_account_number?.trim() || null;
+    const trimmed = updates.gcash_account_number?.trim() || null;
+    if (trimmed) {
+      const phoneCheck = validatePhilippinePhoneNumber(trimmed);
+      if (!phoneCheck.ok) {
+        throw new ServiceError(phoneCheck.error, { code: 'invalid_contact_number' });
+      }
+      payload.gcash_account_number = phoneCheck.normalized;
+    } else {
+      payload.gcash_account_number = null;
+    }
   }
   if (updates.gcash_qr_storage_path !== undefined) {
     payload.gcash_qr_storage_path = updates.gcash_qr_storage_path;
@@ -431,4 +441,31 @@ export async function submitBarangayAdminRequest(
   }
 
   return parsed as BarangayAdminRequestResponse;
+}
+
+/**
+ * Subscribes to live updates for a specific barangay office row (e.g. hall address,
+ * coordinates, or GCash QR settings updated by another staff member or App Manager).
+ */
+export function subscribeToBarangay(barangayId: string, onChange: () => void): () => void {
+  const supabase = getSupabaseClient();
+  const channel = supabase
+    .channel(`barangay-${barangayId}-${Date.now()}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'barangays',
+        filter: `id=eq.${barangayId}`,
+      },
+      () => {
+        onChange();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
 }

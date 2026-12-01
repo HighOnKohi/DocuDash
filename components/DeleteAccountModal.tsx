@@ -16,10 +16,9 @@ export interface DeleteAccountModalProps {
 }
 
 const DELETED_ITEMS: string[] = [
-  'Your DocuDash resident profile and login credentials',
-  'All submitted document requests and issued QR pickup passes',
-  'All uploaded requirement IDs and files from private storage',
-  'Any active pickup slot reservations (returned to barangay capacity)',
+  'Your DocuDash login credentials, active session, and mobile push tokens',
+  'All uploaded government IDs, requirement files, and GCash receipts from private storage',
+  'Any open pickup slot reservations (returned to barangay capacity) and active QR passes',
 ];
 
 /**
@@ -113,8 +112,9 @@ export function DeleteAccountModal({
             </View>
 
             <Text className="text-[11px] leading-4 text-ink-subtle">
-              Note: De-identified, PII-free administrative audit counts are retained as required by
-              barangay record-keeping rules.
+              Note: All uploaded IDs and attachments are permanently erased, while official barangay
+              transaction records (name, contact/address details, document request history, and
+              audit logs) are retained for barangay record-keeping.
             </Text>
 
             <View className="gap-1.5">

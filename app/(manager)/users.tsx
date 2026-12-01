@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { LiveStatusPill } from '@/components/AnalyticsCharts';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
@@ -82,7 +83,7 @@ function RoleBadge({ role, isSelf }: { role: UserRole; isSelf: boolean }) {
 export default function ManagerUsersScreen() {
   const { colors, isDark } = useTheme();
   const glassCanvasStyle = useGlassCanvasStyle();
-  const { data, loading, refreshing, error, refresh } = useManagerData();
+  const { data, loading, refreshing, error, lastSyncedAt, refresh } = useManagerData();
 
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -182,7 +183,7 @@ export default function ManagerUsersScreen() {
       await refresh({ silent: true });
       setFeedback({
         tone: 'success',
-        message: `${res.message} (${res.deletedRequestsCount ?? 0} request(s), ${res.deletedAttachmentsCount ?? 0} file(s) purged.)`,
+        message: `${res.message} (${res.deletedAttachmentsCount ?? 0} attachment file(s) purged; non-attachment records retained.)`,
       });
       setDeletingUser(null);
     } catch (err) {
@@ -218,8 +219,11 @@ export default function ManagerUsersScreen() {
         }
       >
         <View className="flex-row flex-wrap items-center justify-between gap-3">
-          <View className="flex-1 gap-0.5">
-            <Text className="text-2xl font-extrabold text-ink">User &amp; Role Management</Text>
+          <View className="flex-1 gap-1">
+            <View className="flex-row flex-wrap items-center gap-2.5">
+              <Text className="text-2xl font-extrabold text-ink">User &amp; Role Management</Text>
+              <LiveStatusPill lastSyncedAt={lastSyncedAt} />
+            </View>
             <Text className="text-sm text-ink-muted">
               Assign roles or barangay affiliations without exposing personal addresses or IDs.
             </Text>
@@ -551,11 +555,11 @@ export default function ManagerUsersScreen() {
 
         <View className="gap-4">
           <Text className="text-sm leading-5 text-ink-muted">
-            You are about to permanently remove{' '}
+            You are about to permanently delete login access for{' '}
             <Text className="font-bold text-ink">{deletingUser?.fullName}</Text> (
-            {deletingUser?.email ?? 'no email'}). All private uploaded requirement files and
-            account data will be purged under RA 10173 right-to-erasure rules, leaving only a
-            PII-free audit log.
+            {deletingUser?.email ?? 'no email'}). All private uploaded requirement files and payment
+            proofs will be permanently purged, while resident account details and document request
+            history will remain archived for barangay records and audit compliance.
           </Text>
 
           <View className="gap-1.5">

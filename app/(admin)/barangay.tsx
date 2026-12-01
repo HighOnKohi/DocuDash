@@ -1,8 +1,17 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as DocumentPicker from 'expo-document-picker';
-import { useEffect, useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 
+import { LiveStatusPill } from '@/components/AnalyticsCharts';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
@@ -14,13 +23,16 @@ import {
 } from '@/components/PhilippineBarangayPicker';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { TextField } from '@/components/TextField';
+import { sanitizePhoneInput, validatePhilippinePhoneNumber } from '@/constants/phone';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useLiveSync } from '@/hooks/useLiveSync';
 import {
   assignMyBarangay,
   getBarangayById,
   getBarangayGcashQrUrl,
   openBarangayHallInMaps,
+  subscribeToBarangay,
   updateBarangayOffice,
   uploadBarangayGcashQr,
 } from '@/services/barangayService';
@@ -46,6 +58,7 @@ export default function AdminBarangayOfficeScreen() {
 
   const [barangay, setBarangay] = useState<Barangay | null>(null);
   const [loading, setLoading] = useState(Boolean(barangayId));
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedLocation, setSelectedLocation] = useState<SelectedBarangayLocation>({
@@ -68,9 +81,51 @@ export default function AdminBarangayOfficeScreen() {
   const [uploadingQr, setUploadingQr] = useState(false);
 
   const [feedback, setFeedback] = useState<{
+    scope: 'assign' | 'location' | 'gcash' | 'security';
     tone: 'success' | 'error' | 'info';
     message: string;
   } | null>(null);
+
+  const syncBarangay = useCallback(
+    async (options: { overwriteDrafts?: boolean; silent?: boolean } = {}) => {
+      if (!barangayId) return;
+      try {
+        const row = await getBarangayById(barangayId);
+        setBarangay(row);
+        if (row && options.overwriteDrafts) {
+          setHallAddress(row.hall_address ?? '');
+          setGoogleMapsUrl(row.google_maps_url ?? '');
+          setLatitudeDraft(row.hall_latitude != null ? String(row.hall_latitude) : '');
+          setLongitudeDraft(row.hall_longitude != null ? String(row.hall_longitude) : '');
+          setGcashAccountName(row.gcash_account_name ?? '');
+          setGcashAccountNumber(row.gcash_account_number ?? '');
+        }
+        setLoadError(null);
+      } catch (error) {
+        if (!options.silent) {
+          setLoadError(toServiceError(error, 'Unable to load barangay office record.').message);
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [barangayId]
+  );
+
+  const subscribeOffice = useCallback(
+    (notify: () => void) => {
+      if (!barangayId) return () => {};
+      return subscribeToBarangay(barangayId, notify);
+    },
+    [barangayId]
+  );
+
+  const { lastSyncedAt, markSynced } = useLiveSync({
+    enabled: Boolean(barangayId),
+    onSync: () => syncBarangay({ silent: true, overwriteDrafts: false }),
+    subscribe: subscribeOffice,
+  });
 
   useEffect(() => {
     if (!barangayId) return;
@@ -89,6 +144,7 @@ export default function AdminBarangayOfficeScreen() {
           setGcashAccountNumber(row.gcash_account_number ?? '');
         }
         setLoadError(null);
+        markSynced();
       })
       .catch((error) => {
         if (!active) return;
@@ -101,12 +157,13 @@ export default function AdminBarangayOfficeScreen() {
     return () => {
       active = false;
     };
-  }, [barangayId]);
+  }, [barangayId, markSynced]);
 
   async function handleAssignBarangay() {
     setFeedback(null);
     if (!selectedLocation.barangay || !selectedLocation.city) {
       setFeedback({
+        scope: 'assign',
         tone: 'error',
         message: 'Please select a Region, City/Municipality, and Barangay.',
       });
@@ -125,12 +182,14 @@ export default function AdminBarangayOfficeScreen() {
       });
       await refreshProfile();
       setFeedback({
+        scope: 'assign',
         tone: 'success',
         message: `Assigned to ${selectedLocation.barangay.name}, ${selectedLocation.city.name}.`,
       });
     } catch (error) {
       setLoading(false);
       setFeedback({
+        scope: 'assign',
         tone: 'error',
         message: toServiceError(error, 'Unable to assign your barangay.').message,
       });
@@ -155,9 +214,10 @@ export default function AdminBarangayOfficeScreen() {
         hall_longitude: parsedLng,
       });
       setBarangay(updated);
-      setFeedback({ tone: 'success', message: 'Barangay Hall location updated.' });
+      setFeedback({ scope: 'location', tone: 'success', message: 'Barangay Hall location updated.' });
     } catch (error) {
       setFeedback({
+        scope: 'location',
         tone: 'error',
         message: toServiceError(error, 'Unable to save Barangay Hall location.').message,
       });
@@ -169,16 +229,28 @@ export default function AdminBarangayOfficeScreen() {
   async function handleSaveGcashDetails() {
     if (!barangay) return;
     setFeedback(null);
+    const trimmedNumber = gcashAccountNumber.trim();
+    let normalizedNumber: string | null = null;
+    if (trimmedNumber) {
+      const phoneCheck = validatePhilippinePhoneNumber(trimmedNumber);
+      if (!phoneCheck.ok) {
+        setFeedback({ scope: 'gcash', tone: 'error', message: phoneCheck.error });
+        return;
+      }
+      normalizedNumber = phoneCheck.normalized;
+    }
+
     setSavingGcash(true);
     try {
       const updated = await updateBarangayOffice(barangay.id, {
         gcash_account_name: gcashAccountName.trim() || null,
-        gcash_account_number: gcashAccountNumber.trim() || null,
+        gcash_account_number: normalizedNumber,
       });
       setBarangay(updated);
-      setFeedback({ tone: 'success', message: 'GCash account details saved.' });
+      setFeedback({ scope: 'gcash', tone: 'success', message: 'GCash account details saved.' });
     } catch (error) {
       setFeedback({
+        scope: 'gcash',
         tone: 'error',
         message: toServiceError(error, 'Unable to save GCash account details.').message,
       });
@@ -206,6 +278,7 @@ export default function AdminBarangayOfficeScreen() {
 
       if (!QR_MIME_TYPES.includes(mimeType)) {
         setFeedback({
+          scope: 'gcash',
           tone: 'error',
           message: 'Please select a JPEG, PNG, or WebP image for the GCash QR code.',
         });
@@ -214,7 +287,11 @@ export default function AdminBarangayOfficeScreen() {
 
       const sizeBytes = asset.size ?? asset.file?.size ?? 0;
       if (sizeBytes > MAX_ATTACHMENT_BYTES) {
-        setFeedback({ tone: 'error', message: 'Selected QR image exceeds the 5 MB limit.' });
+        setFeedback({
+          scope: 'gcash',
+          tone: 'error',
+          message: 'Selected QR image exceeds the 5 MB limit.',
+        });
         return;
       }
 
@@ -231,11 +308,13 @@ export default function AdminBarangayOfficeScreen() {
       });
       setBarangay(updated);
       setFeedback({
+        scope: 'gcash',
         tone: 'success',
         message: 'GCash payment QR code uploaded and published for residents.',
       });
     } catch (error) {
       setFeedback({
+        scope: 'gcash',
         tone: 'error',
         message: toServiceError(error, 'Unable to upload GCash QR image.').message,
       });
@@ -256,17 +335,32 @@ export default function AdminBarangayOfficeScreen() {
         className="flex-1"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 24, paddingBottom: FLOATING_NAV_CLEARANCE }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void syncBarangay({ overwriteDrafts: true, silent: true });
+            }}
+            tintColor={colors.primary}
+          />
+        }
       >
         <View className="mx-auto w-full max-w-4xl gap-6">
-          <View className="gap-1">
-            <Text className="text-2xl font-bold text-ink">Barangay Office &amp; Payments</Text>
+          <View className="gap-1.5">
+            <View className="flex-row flex-wrap items-center gap-2.5">
+              <Text className="text-2xl font-bold text-ink">Barangay Office &amp; Payments</Text>
+              {barangayId ? <LiveStatusPill lastSyncedAt={lastSyncedAt} /> : null}
+            </View>
             <Text className="text-sm text-ink-muted">
               Manage your Barangay Hall Google Maps location and upload the official GCash QR code
               for resident payments.
             </Text>
           </View>
 
-          {feedback ? <Banner tone={feedback.tone} message={feedback.message} /> : null}
+          {feedback?.scope === 'security' ? (
+            <Banner tone={feedback.tone} message={feedback.message} />
+          ) : null}
           {loadError ? <Banner tone="error" message={loadError} /> : null}
 
           <Card
@@ -301,6 +395,9 @@ export default function AdminBarangayOfficeScreen() {
             >
               <View className="gap-4">
                 <PhilippineBarangayPicker disabled={assigning} onChange={setSelectedLocation} />
+                {feedback?.scope === 'assign' ? (
+                  <Banner tone={feedback.tone} message={feedback.message} />
+                ) : null}
                 <Button
                   label="Link Barangay Office"
                   icon="check"
@@ -397,6 +494,10 @@ export default function AdminBarangayOfficeScreen() {
                     </View>
                   </View>
 
+                  {feedback?.scope === 'location' ? (
+                    <Banner tone={feedback.tone} message={feedback.message} />
+                  ) : null}
+
                   <View className="flex-row flex-wrap gap-2.5">
                     <Button
                       label="Save Location"
@@ -479,12 +580,17 @@ export default function AdminBarangayOfficeScreen() {
                   <TextField
                     label="GCash Mobile Number"
                     value={gcashAccountNumber}
-                    onChangeText={setGcashAccountNumber}
-                    placeholder="09171234567"
+                    onChangeText={(value) => setGcashAccountNumber(sanitizePhoneInput(value))}
+                    placeholder="09178246109"
                     keyboardType="phone-pad"
-                    maxLength={25}
+                    maxLength={13}
+                    helperText="Digits and optional leading + only."
                     editable={!savingGcash}
                   />
+
+                  {feedback?.scope === 'gcash' ? (
+                    <Banner tone={feedback.tone} message={feedback.message} />
+                  ) : null}
 
                   <Button
                     label="Save GCash Account Details"
@@ -505,7 +611,11 @@ export default function AdminBarangayOfficeScreen() {
         onClose={() => setChangePasswordOpen(false)}
         isTemporaryPassword={isTempPassword}
         onSuccess={() =>
-          setFeedback({ tone: 'success', message: 'Your Barangay Admin password was updated.' })
+          setFeedback({
+            scope: 'security',
+            tone: 'success',
+            message: 'Your Barangay Admin password was updated.',
+          })
         }
       />
     </KeyboardAvoidingView>

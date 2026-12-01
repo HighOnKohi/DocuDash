@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 
 import type { ThemePreference } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -42,7 +42,8 @@ export interface SettingsModalProps {
  */
 export function SettingsModal({ visible, onClose }: SettingsModalProps) {
   const { user, isAuthenticated } = useAuth();
-  const { preference, setPreference, colors } = useTheme();
+  const { preference, setPreference, glassEffectsEnabled, setGlassEffectsEnabled, colors } =
+    useTheme();
   const {
     isSupported,
     webNotificationsSupported,
@@ -135,6 +136,29 @@ export function SettingsModal({ visible, onClose }: SettingsModalProps) {
                     </Pressable>
                   );
                 })}
+              </View>
+
+              <View className="flex-row items-center justify-between gap-3 rounded-xl border border-border bg-surface-muted px-3.5 py-3">
+                <View className="flex-1 flex-row items-center gap-2.5">
+                  <MaterialIcons
+                    name="blur-on"
+                    size={19}
+                    color={glassEffectsEnabled ? colors.primary : colors.inkSubtle}
+                  />
+                  <View className="flex-1">
+                    <Text className="text-sm font-semibold text-ink">Liquid Glass Effects</Text>
+                    <Text className="text-[11px] leading-4 text-ink-subtle">
+                      Translucent frosted blur surfaces &amp; ambient glow (off by default)
+                    </Text>
+                  </View>
+                </View>
+                <Switch
+                  value={glassEffectsEnabled}
+                  onValueChange={setGlassEffectsEnabled}
+                  trackColor={{ false: colors.borderStrong, true: colors.primary }}
+                  thumbColor="#FFFFFF"
+                  accessibilityLabel="Toggle Liquid Glass visual effects"
+                />
               </View>
             </View>
 

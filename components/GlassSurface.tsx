@@ -308,7 +308,8 @@ export function GlassBlurTarget({
   pointerEvents,
   children,
 }: GlassBlurTargetProps) {
-  if (Platform.OS === 'android') {
+  const { glassEffectsEnabled } = useTheme();
+  if (Platform.OS === 'android' && glassEffectsEnabled) {
     return (
       <BlurTargetView ref={targetRef} style={style} pointerEvents={pointerEvents}>
         {children}
@@ -496,6 +497,7 @@ export interface GlassBlurProviderProps {
  * - Same-window Android `GlassModalPortalHost` for frosted modal backdrops
  */
 export function GlassBlurProvider({ children, overlays }: GlassBlurProviderProps) {
+  const { glassEffectsEnabled } = useTheme();
   const ambientTargetRef = useRef<ComponentRef<typeof View> | null>(null);
   const contentTargetRef = useRef<ComponentRef<typeof View> | null>(null);
 
@@ -507,7 +509,7 @@ export function GlassBlurProvider({ children, overlays }: GlassBlurProviderProps
     []
   );
 
-  if (Platform.OS === 'web') {
+  if (!glassEffectsEnabled || Platform.OS === 'web') {
     return (
       <>
         {children}
@@ -568,11 +570,45 @@ export function GlassSurface({
   className,
   children,
 }: GlassSurfaceProps) {
-  const { isDark } = useTheme();
+  const { isDark, colors, glassEffectsEnabled } = useTheme();
   const blurContext = useContext(GlassBlurContext);
   const borderColor = getBorderColor(isDark, intensity);
   const resolvedEffect: Exclude<GlassStyle, 'none'> =
     effect ?? (intensity === 'subtle' ? 'clear' : 'regular');
+
+  if (!glassEffectsEnabled) {
+    const solidFill = tintColor ?? colors.surface;
+    const solidShadow =
+      intensity === 'prominent'
+        ? isDark
+          ? '0px 10px 24px rgba(0, 0, 0, 0.42)'
+          : '0px 10px 24px rgba(15, 23, 42, 0.12)'
+        : intensity === 'regular'
+          ? isDark
+            ? '0px 4px 12px rgba(0, 0, 0, 0.24)'
+            : '0px 4px 12px rgba(15, 23, 42, 0.06)'
+          : undefined;
+
+    return (
+      <View
+        style={[
+          {
+            position: 'relative',
+            borderRadius,
+            overflow: 'hidden',
+            backgroundColor: solidFill,
+            borderWidth: 1,
+            borderColor: colors.border,
+            ...(solidShadow ? { boxShadow: solidShadow } : null),
+          },
+          style,
+        ]}
+        className={className}
+      >
+        {children}
+      </View>
+    );
+  }
 
   if (isNativeLiquidGlassReady()) {
     const nativeTint =
@@ -754,7 +790,8 @@ export function GlassSurface({
  * Liquid Glass (`GlassContainer`), while laying out cleanly on Android & Web.
  */
 export function GlassGroup({ spacing = 10, style, className, children }: GlassGroupProps) {
-  if (isNativeLiquidGlassReady()) {
+  const { glassEffectsEnabled } = useTheme();
+  if (glassEffectsEnabled && isNativeLiquidGlassReady()) {
     return (
       <GlassContainer spacing={spacing} style={style} className={className}>
         {children}
@@ -771,13 +808,18 @@ export function GlassGroup({ spacing = 10, style, className, children }: GlassGr
 
 /**
  * Ambient radial mesh canvas style:
- * - Web: multi-stop radial CSS gradients over fixed canvas
- * - Native (iOS & Android): transparent background so screens reveal the root `AmbientGlassBackdrop`
+ * - When glass effects are disabled: solid `colors.surfaceMuted` across all platforms
+ * - When enabled on Web: multi-stop radial CSS gradients over fixed canvas
+ * - When enabled on Native (iOS & Android): transparent background revealing root `AmbientGlassBackdrop`
  */
 export function useGlassCanvasStyle(): ViewStyle {
-  const { isDark } = useTheme();
+  const { isDark, colors, glassEffectsEnabled } = useTheme();
 
   return useMemo<ViewStyle>(() => {
+    if (!glassEffectsEnabled) {
+      return { backgroundColor: colors.surfaceMuted };
+    }
+
     if (Platform.OS !== 'web') {
       return { backgroundColor: 'transparent' };
     }
@@ -791,7 +833,7 @@ export function useGlassCanvasStyle(): ViewStyle {
       backgroundImage,
       backgroundAttachment: 'fixed',
     } as Record<string, unknown> as ViewStyle;
-  }, [isDark]);
+  }, [isDark, colors.surfaceMuted, glassEffectsEnabled]);
 }
 
 /**
@@ -838,12 +880,15 @@ export function GlassModal({
   padding,
   children,
 }: GlassModalProps) {
-  const { themeVars } = useTheme();
+  const { themeVars, glassEffectsEnabled } = useTheme();
   const modalId = useId();
-  const isAndroid = Platform.OS === 'android';
+  const useAndroidPortal = Platform.OS === 'android' && glassEffectsEnabled;
 
   useEffect(() => {
-    if (!isAndroid) return;
+    if (!useAndroidPortal) {
+      removeAndroidModalEntry(modalId);
+      return;
+    }
     if (!visible) {
       removeAndroidModalEntry(modalId);
       return;
@@ -859,21 +904,31 @@ export function GlassModal({
       padding,
       children,
     });
-  }, [isAndroid, modalId, visible, onRequestClose, maxWidth, maxHeight, height, borderColor, padding, children]);
+  }, [
+    useAndroidPortal,
+    modalId,
+    visible,
+    onRequestClose,
+    maxWidth,
+    maxHeight,
+    height,
+    borderColor,
+    padding,
+    children,
+  ]);
 
   useEffect(() => {
-    if (!isAndroid) return;
     return () => {
       removeAndroidModalEntry(modalId);
     };
-  }, [isAndroid, modalId]);
+  }, [modalId]);
 
-  if (isAndroid) {
+  if (useAndroidPortal) {
     return null;
   }
 
   const webBlurBackdrop =
-    Platform.OS === 'web'
+    Platform.OS === 'web' && glassEffectsEnabled
       ? ({
           backdropFilter: 'blur(8px)',
           WebkitBackdropFilter: 'blur(8px)',

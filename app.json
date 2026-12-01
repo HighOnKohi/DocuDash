@@ -56,7 +56,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow DocuDash to access your camera to scan resident QR pickup passes.",
+          "cameraPermission": "Allow DocuDash to access your camera to photograph ID requirements and scan resident QR pickup passes.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }

@@ -3,6 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { LiveStatusPill } from '@/components/AnalyticsCharts';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
@@ -17,7 +18,7 @@ import { toServiceError } from '@/services/supabase';
 export default function ManagerBarangaysScreen() {
   const { colors } = useTheme();
   const glassCanvasStyle = useGlassCanvasStyle();
-  const { data, loading, refreshing, error, refresh } = useManagerData();
+  const { data, loading, refreshing, error, lastSyncedAt, refresh } = useManagerData();
 
   const [showAllRequests, setShowAllRequests] = useState(false);
   const [barangaySearch, setBarangaySearch] = useState('');
@@ -133,10 +134,13 @@ export default function ManagerBarangaysScreen() {
       }
     >
       <View className="flex-row flex-wrap items-center justify-between gap-3">
-        <View className="flex-1 gap-0.5">
-          <Text className="text-2xl font-extrabold text-ink">
-            Barangays &amp; Onboarding
-          </Text>
+        <View className="flex-1 gap-1">
+          <View className="flex-row flex-wrap items-center gap-2.5">
+            <Text className="text-2xl font-extrabold text-ink">
+              Barangays &amp; Onboarding
+            </Text>
+            <LiveStatusPill lastSyncedAt={lastSyncedAt} />
+          </View>
           <Text className="text-sm text-ink-muted">
             Review Barangay Admin onboarding requests and manage active LGU offices.
           </Text>

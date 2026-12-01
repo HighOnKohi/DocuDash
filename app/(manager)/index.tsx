@@ -2,6 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 
+import { LiveStatusPill } from '@/components/AnalyticsCharts';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
@@ -64,7 +65,7 @@ function MetricTile({
 export default function ManagerOverviewScreen() {
   const { colors, isDark } = useTheme();
   const glassCanvasStyle = useGlassCanvasStyle();
-  const { data, loading, refreshing, error, refresh } = useManagerData();
+  const { data, loading, refreshing, error, lastSyncedAt, refresh } = useManagerData();
 
   if (loading && !data) {
     return (
@@ -88,9 +89,14 @@ export default function ManagerOverviewScreen() {
       }
     >
       <View className="flex-row flex-wrap items-center justify-between gap-3">
-        <View className="flex-1 gap-0.5">
-          <Text className="text-2xl font-extrabold text-ink">Platform Control Plane</Text>
-          <Text className="text-sm text-ink-muted">Exclusive DocuDash system administration</Text>
+        <View className="flex-1 gap-1">
+          <View className="flex-row flex-wrap items-center gap-2.5">
+            <Text className="text-2xl font-extrabold text-ink">Platform Control Plane</Text>
+            <LiveStatusPill lastSyncedAt={lastSyncedAt} />
+          </View>
+          <Text className="text-sm text-ink-muted">
+            Exclusive DocuDash system administration · Auto-syncing live
+          </Text>
         </View>
         <Button
           label="Refresh"
@@ -193,6 +199,20 @@ export default function ManagerOverviewScreen() {
                 onPress={() => router.replace('/(manager)/barangays')}
               />
               <Button
+                label="Analytics & Statistics"
+                icon="bar-chart"
+                variant="outline"
+                size="sm"
+                onPress={() => router.replace('/(manager)/analytics')}
+              />
+              <Button
+                label="Full Audit Trail"
+                icon="history"
+                variant="outline"
+                size="sm"
+                onPress={() => router.replace('/(manager)/audit')}
+              />
+              <Button
                 label="Catalog & Retention Purge"
                 icon="cleaning-services"
                 variant="outline"
@@ -230,10 +250,19 @@ export default function ManagerOverviewScreen() {
             </View>
           </Card>
 
-          {/* PII-Free Audit Trail */}
+          {/* Compact Audit Trail Preview (full view in Audit Trail tab) */}
           <Card
-            title="Recent Platform Audit Trail"
-            subtitle="Append-only, PII-free operational events (latest 50)."
+            title="Recent Platform Audit Activity"
+            subtitle="Latest 5 events — open the dedicated Audit Trail page for search, filters, and full history."
+            rightSlot={
+              <Button
+                label="View Full Audit Trail"
+                variant="outline"
+                size="sm"
+                icon="history"
+                onPress={() => router.replace('/(manager)/audit')}
+              />
+            }
           >
             {data.auditLogs.length === 0 ? (
               <EmptyState
@@ -243,7 +272,7 @@ export default function ManagerOverviewScreen() {
               />
             ) : (
               <View className="gap-2.5">
-                {data.auditLogs.map((entry) => {
+                {data.auditLogs.slice(0, 5).map((entry) => {
                   const metaPairs = Object.entries(entry.metadata ?? {}).filter(
                     ([, val]) => val !== undefined && val !== null && val !== ''
                   );
