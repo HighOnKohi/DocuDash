@@ -76,8 +76,8 @@ flowchart TD
   Auth -- "OAuth first-time\n(needsProfileOnboarding)" --> Onboard["Stack.Protected: /complete-profile\n(Mandatory info + PSGC barangay + RA 10173)"]
   Auth -- "Signed out" --> Pub["Stack.Protected: (auth)\n/ (Welcome) · /login · /register · /barangay-admin-request"]
   Auth -- "Verified App Manager" --> Mgr["Stack.Protected: (manager)\nOverview · Users · Barangays · Analytics · Audit · System"]
-  Auth -- "resident" --> Res["Stack.Protected: (resident)/(tabs)\nDashboard · New Request (Camera + Est. Pickup) · Profile\n+ request/[id] tracker"]
-  Auth -- "staff / admin" --> Adm["Stack.Protected: (admin)\nQueue · Documents · Scanner · Analytics · Audit · Office · Schedules\n+ requests/[id]"]
+  Auth -- "resident" --> Res["Stack.Protected: (resident)/(tabs)\nDashboard · New Request (5-Step Wizard + Camera + Est. Pickup) · Profile\n+ request/[id] tracker"]
+  Auth -- "staff / admin" --> Adm["Stack.Protected: (admin)\nQueue · Documents · Scanner · Analytics · Audit · Office\n+ requests/[id]"]
 ```
 
 - `/auth-callback` and `/reset-password` sit outside `<Stack.Protected>` groups so OAuth redirects and cross-device recovery deep links resolve cleanly before session promotion.
@@ -97,13 +97,11 @@ sequenceDiagram
   actor Staff as Barangay Staff
   participant API as Vercel /api
 
-  Resident->>App: Submit request + upload ID + pick slot
+  Resident->>App: Complete 5-step request wizard + camera/file upload
   App->>DB: INSERT public.requests (pending)
-  Note over DB: Trigger logs request_created
+  Note over DB: Trigger sets barangay fee, required_docs_snapshot, estimated_pickup_date & logs request_created
   App->>DB: Upload to private requirements/{uid}/{reqId}/{file}
   App->>DB: INSERT public.request_attachments
-  App->>DB: RPC book_pickup_slot() [FOR UPDATE lock]
-  Note over DB: Slot booked_count + 1; logs slot_booked
 
   Staff->>App: Open request in Admin Portal
   App->>DB: createSignedUrl(..., 60s) + INSERT audit_logs (attachment_viewed)

@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -29,6 +29,7 @@ import {
   type CapturedCameraPhoto,
 } from '@/components/InlineCameraCapture';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
+import { StepProgressBar, type StepProgressItem } from '@/components/StepProgressBar';
 import { TextField } from '@/components/TextField';
 import {
   calculateEstimatedPickupDate,
@@ -78,6 +79,14 @@ const PURPOSE_SUGGESTIONS = [
   'Business permit application / renewal',
 ];
 
+const REQUEST_STEPS: readonly StepProgressItem[] = [
+  { key: 'document', label: 'Choose Document', shortLabel: 'Document' },
+  { key: 'purpose', label: 'State Purpose', shortLabel: 'Purpose' },
+  { key: 'requirements', label: 'Upload Requirements', shortLabel: 'Requirements' },
+  { key: 'payment', label: 'Payment Option', shortLabel: 'Payment' },
+  { key: 'review', label: 'Pickup Date & Review', shortLabel: 'Review' },
+];
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -109,6 +118,10 @@ export default function NewRequestScreen() {
   const { colors, isDark } = useTheme();
   const glassCanvasStyle = useGlassCanvasStyle();
   const barangayId = profile?.barangay_id ?? null;
+
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [currentStep, setCurrentStep] = useState(0);
+  const [highestReachedStep, setHighestReachedStep] = useState(0);
 
   const [barangay, setBarangay] = useState<Barangay | null>(null);
   const [documentTypes, setDocumentTypes] = useState<EffectiveDocumentType[]>([]);
@@ -210,6 +223,7 @@ export default function NewRequestScreen() {
     if (id === selectedDocTypeId) return;
     setSelectedDocTypeId(id);
     setActiveCameraTarget(null);
+    setHighestReachedStep(0);
     // Keep already-attached requirements whose keys are also required by the newly selected doc!
     const nextDoc = documentTypes.find((d) => d.id === id);
     const allowedKeys = new Set((nextDoc?.requiredDocs ?? []).map((r) => r.key));
@@ -223,6 +237,91 @@ export default function NewRequestScreen() {
       return preserved;
     });
     setFormError(null);
+  }
+
+  function validateStep(stepIndex: number): string | null {
+    if (stepIndex === 0) {
+      if (!selectedDocType) {
+        return 'Please choose the document you need before continuing.';
+      }
+      return null;
+    }
+
+    if (stepIndex === 1) {
+      const trimmedPurpose = purpose.trim();
+      if (trimmedPurpose.length < 3 || trimmedPurpose.length > 500) {
+        return 'Please write or tap why you need this document (at least 3 characters).';
+      }
+      return null;
+    }
+
+    if (stepIndex === 2) {
+      const requiredDocs = selectedDocType?.requiredDocs ?? [];
+      const missingDocs = requiredDocs.filter((doc) => !uploads[doc.key]);
+      if (missingDocs.length > 0) {
+        return `Please take a photo or attach: ${missingDocs.map((d) => d.label).join(', ')}.`;
+      }
+      return null;
+    }
+
+    if (stepIndex === 3) {
+      const isPayingGcashNow =
+        Boolean(selectedDocType && selectedDocType.fee > 0) &&
+        paymentMethod === 'gcash' &&
+        paymentTiming === 'pay_now';
+      const hasPartialGcashInput =
+        isPayingGcashNow && (Boolean(paymentProof) || gcashRef.trim().length > 0);
+      if (hasPartialGcashInput) {
+        if (gcashRef.trim().length < 6) {
+          return 'Enter your GCash reference number (at least 6 characters) or remove the receipt to pay later.';
+        }
+        if (!paymentProof) {
+          return 'Attach or take a photo of your GCash receipt, or clear the reference number to pay later.';
+        }
+      }
+      return null;
+    }
+
+    return null;
+  }
+
+  function scrollToTop() {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }
+
+  function goToStep(targetIndex: number) {
+    const clamped = Math.min(Math.max(targetIndex, 0), REQUEST_STEPS.length - 1);
+    if (clamped > currentStep) {
+      for (let i = currentStep; i < clamped; i += 1) {
+        const err = validateStep(i);
+        if (err) {
+          setCurrentStep(i);
+          setFormError(err);
+          scrollToTop();
+          return;
+        }
+      }
+    }
+    setFormError(null);
+    setActiveCameraTarget(null);
+    setCurrentStep(clamped);
+    setHighestReachedStep((prev) => Math.max(prev, clamped));
+    scrollToTop();
+  }
+
+  function handleNextStep() {
+    const err = validateStep(currentStep);
+    if (err) {
+      setFormError(err);
+      return;
+    }
+    goToStep(currentStep + 1);
+  }
+
+  function handlePrevStep() {
+    if (currentStep > 0) {
+      goToStep(currentStep - 1);
+    }
   }
 
   async function handlePickFile(docTypeKey: string) {
@@ -346,44 +445,22 @@ export default function NewRequestScreen() {
   async function handleSubmit() {
     setFormError(null);
 
-    if (!selectedDocType) {
-      setFormError('Step 1: Please choose the document you need.');
-      return;
+    for (let i = 0; i <= 3; i += 1) {
+      const err = validateStep(i);
+      if (err) {
+        setCurrentStep(i);
+        setFormError(err);
+        scrollToTop();
+        return;
+      }
     }
+
+    if (!selectedDocType) return;
 
     const trimmedPurpose = purpose.trim();
-    if (trimmedPurpose.length < 3 || trimmedPurpose.length > 500) {
-      setFormError('Step 2: Please write or tap why you need this document (at least 3 characters).');
-      return;
-    }
-
     const requiredDocs = selectedDocType.requiredDocs ?? [];
-    const missingDocs = requiredDocs.filter((doc) => !uploads[doc.key]);
-    if (missingDocs.length > 0) {
-      setFormError(
-        `Step 3: Please take a photo or attach: ${missingDocs.map((d) => d.label).join(', ')}.`
-      );
-      return;
-    }
-
     const isPayingGcashNow =
       selectedDocType.fee > 0 && paymentMethod === 'gcash' && paymentTiming === 'pay_now';
-    const hasPartialGcashInput =
-      isPayingGcashNow && (Boolean(paymentProof) || gcashRef.trim().length > 0);
-    if (hasPartialGcashInput) {
-      if (gcashRef.trim().length < 6) {
-        setFormError(
-          'Step 4: Enter your GCash reference number (at least 6 characters) or remove the receipt to pay later.'
-        );
-        return;
-      }
-      if (!paymentProof) {
-        setFormError(
-          'Step 4: Attach or take a photo of your GCash receipt, or clear the reference number to pay later.'
-        );
-        return;
-      }
-    }
 
     setSubmitting(true);
     let createdId: string | null = null;
@@ -433,6 +510,8 @@ export default function NewRequestScreen() {
       setGcashRef('');
       setPaymentProof(null);
       setActiveCameraTarget(null);
+      setCurrentStep(0);
+      setHighestReachedStep(0);
       router.push({
         pathname: '/(resident)/request/[id]',
         params: { id: created.id },
@@ -461,18 +540,6 @@ export default function NewRequestScreen() {
   const uploadedCount = selectedDocType
     ? selectedDocType.requiredDocs.filter((spec) => Boolean(uploads[spec.key])).length
     : 0;
-
-  const stepStatus = [
-    { num: '1', label: 'Document', done: Boolean(selectedDocType) },
-    { num: '2', label: 'Purpose', done: purpose.trim().length >= 3 },
-    {
-      num: '3',
-      label: 'Requirements',
-      done: Boolean(selectedDocType) && uploadedCount >= requiredCount,
-    },
-    { num: '4', label: 'Payment', done: Boolean(selectedDocType) },
-    { num: '5', label: 'Pickup Date', done: Boolean(estimatedPickupDate) },
-  ];
 
   const barangayDisplayName = barangay?.name ?? profile?.barangay_name ?? 'Your Barangay';
 
@@ -548,57 +615,61 @@ export default function NewRequestScreen() {
     </Card>
   );
 
-  const step2And3Section = (
-    <>
-      {/* Step 2: State Purpose (kept intact with bigger elderly-friendly chips) */}
-      <Card
-        title="Step 2: State Purpose"
-        subtitle="Tell the barangay office where you will use this document, or tap a common reason below."
-      >
-        <View className="gap-3.5">
-          <TextField
-            label="Purpose of request"
-            value={purpose}
-            onChangeText={setPurpose}
-            placeholder="Example: For job application, hospital help, or bank account"
-            multiline
-            numberOfLines={3}
-            maxLength={500}
-            editable={!submitting}
-            required
-          />
-          <View className="gap-2">
-            <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-              Quick choices (tap to fill):
-            </Text>
-            <View className="flex-row flex-wrap gap-2">
-              {PURPOSE_SUGGESTIONS.map((suggestion) => {
-                const isSelected = purpose.trim() === suggestion;
-                return (
-                  <Pressable
-                    key={suggestion}
-                    onPress={() => setPurpose(suggestion)}
-                    disabled={submitting}
-                    style={getNestedGlassTileStyle(isDark, isSelected)}
-                    className="min-h-[40px] justify-center rounded-full border px-3.5 py-2"
+  const step2Card = (
+    <Card
+      title="Step 2: State Purpose"
+      subtitle="Tell the barangay office where you will use this document, or tap a common reason below."
+    >
+      <View className="gap-3.5">
+        <TextField
+          label="Purpose of request"
+          value={purpose}
+          onChangeText={(text) => {
+            setPurpose(text);
+            if (formError) setFormError(null);
+          }}
+          placeholder="Example: For job application, hospital help, or bank account"
+          multiline
+          numberOfLines={3}
+          maxLength={500}
+          editable={!submitting}
+          required
+        />
+        <View className="gap-2">
+          <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+            Quick choices (tap to fill):
+          </Text>
+          <View className="flex-row flex-wrap gap-2">
+            {PURPOSE_SUGGESTIONS.map((suggestion) => {
+              const isSelected = purpose.trim() === suggestion;
+              return (
+                <Pressable
+                  key={suggestion}
+                  onPress={() => {
+                    setPurpose(suggestion);
+                    if (formError) setFormError(null);
+                  }}
+                  disabled={submitting}
+                  style={getNestedGlassTileStyle(isDark, isSelected)}
+                  className="min-h-[40px] justify-center rounded-full border px-3.5 py-2"
+                >
+                  <Text
+                    className={`text-sm font-semibold ${
+                      isSelected ? 'text-primary' : 'text-ink-muted'
+                    }`}
                   >
-                    <Text
-                      className={`text-sm font-semibold ${
-                        isSelected ? 'text-primary' : 'text-ink-muted'
-                      }`}
-                    >
-                      {suggestion}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                    {suggestion}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
-      </Card>
+      </View>
+    </Card>
+  );
 
-      {/* Step 3: Upload or Photograph Requirements */}
-      {selectedDocType ? (
+  const step3Card = selectedDocType ? (
         <Card
           title="Step 3: Upload Requirements"
           subtitle="Use your camera right here to take a clear photo, or choose a file from your device."
@@ -769,22 +840,17 @@ export default function NewRequestScreen() {
             </View>
           </View>
         </Card>
-      ) : null}
-    </>
-  );
+  ) : null;
 
-  const step4And5Section = (
-    <>
-      {/* Step 4: Payment Option (GCash / Cash — kept intact) */}
-      {selectedDocType ? (
-        <Card
-          title="Step 4: Payment Option (GCash / Cash)"
-          subtitle={
-            selectedDocType.fee > 0
-              ? `Document fee: ${formatFee(selectedDocType.fee)}. Choose how you want to pay.`
-              : 'No payment needed — this certificate is Free.'
-          }
-        >
+  const step4Card = selectedDocType ? (
+    <Card
+      title="Step 4: Payment Option (GCash / Cash)"
+      subtitle={
+        selectedDocType.fee > 0
+          ? `Document fee: ${formatFee(selectedDocType.fee)}. Choose how you want to pay.`
+          : 'No payment needed — this certificate is Free.'
+      }
+    >
           {selectedDocType.fee <= 0 ? (
             <Banner tone="success" message="This document is completely FREE (PHP 0.00)." />
           ) : (
@@ -916,8 +982,10 @@ export default function NewRequestScreen() {
             </View>
           )}
         </Card>
-      ) : null}
+  ) : null;
 
+  const step5ReviewSection = (
+    <View className="gap-5">
       {/* Step 5: Automatic Estimated Pickup Date */}
       {selectedDocType && estimatedPickupDate ? (
         <Card
@@ -977,65 +1045,109 @@ export default function NewRequestScreen() {
         </Card>
       ) : null}
 
-      {/* Review Summary & Big Submit Button */}
-      <GlassSurface intensity="regular" borderRadius={20}>
-        <View className="gap-3.5 p-5">
-          <Text className="text-base font-extrabold text-ink">Review Before Sending</Text>
+      {/* Review Summary with quick Change actions */}
+      <Card
+        title="Review Before Sending"
+        subtitle="Check your details below. Tap Change on any line if you want to edit it."
+      >
+        <View className="gap-3">
+          <View className="gap-2.5 rounded-xl border border-border bg-surface-muted p-4">
+            <View className="flex-row items-center justify-between gap-2">
+              <View className="flex-1 gap-0.5">
+                <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                  Document &amp; Fee
+                </Text>
+                <Text className="text-sm font-bold text-ink">
+                  {selectedDocType?.name ?? '—'} ·{' '}
+                  <Text className="text-primary">
+                    {selectedDocType ? formatFee(selectedDocType.fee) : '—'}
+                  </Text>
+                </Text>
+              </View>
+              <Button
+                label="Change"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onPress={() => goToStep(0)}
+              />
+            </View>
 
-          <View className="gap-2 rounded-xl border border-border bg-surface-muted p-3.5">
-            <View className="flex-row justify-between gap-2">
-              <Text className="text-sm text-ink-muted">Document</Text>
-              <Text className="flex-1 text-right text-sm font-bold text-ink">
-                {selectedDocType?.name ?? '—'}
-              </Text>
+            <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
+              <View className="flex-1 gap-0.5">
+                <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                  Purpose
+                </Text>
+                <Text className="text-sm font-medium text-ink" numberOfLines={2}>
+                  {purpose.trim() || '—'}
+                </Text>
+              </View>
+              <Button
+                label="Change"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onPress={() => goToStep(1)}
+              />
             </View>
-            <View className="flex-row justify-between gap-2">
-              <Text className="text-sm text-ink-muted">Fee</Text>
-              <Text className="text-sm font-bold text-primary">
-                {selectedDocType ? formatFee(selectedDocType.fee) : '—'}
-              </Text>
+
+            <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
+              <View className="flex-1 gap-0.5">
+                <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                  Requirements
+                </Text>
+                <Text className="text-sm font-bold text-ink">
+                  {requiredCount === 0
+                    ? 'None required'
+                    : `${uploadedCount} of ${requiredCount} attached`}
+                </Text>
+              </View>
+              <Button
+                label="Change"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onPress={() => goToStep(2)}
+              />
             </View>
-            <View className="flex-row justify-between gap-2">
-              <Text className="text-sm text-ink-muted">Requirements</Text>
-              <Text className="text-sm font-bold text-ink">
-                {uploadedCount} of {requiredCount} ready
-              </Text>
+
+            <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
+              <View className="flex-1 gap-0.5">
+                <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                  Payment
+                </Text>
+                <Text className="text-sm font-bold text-ink">
+                  {!selectedDocType || selectedDocType.fee <= 0
+                    ? 'Free (PHP 0.00)'
+                    : paymentMethod === 'gcash'
+                      ? paymentProof && gcashRef.trim().length >= 6
+                        ? `GCash (Receipt attached · Ref ${gcashRef.trim()})`
+                        : 'GCash (Pay now or later)'
+                      : 'Cash at Barangay Hall'}
+                </Text>
+              </View>
+              <Button
+                label="Change"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onPress={() => goToStep(3)}
+              />
             </View>
-            <View className="flex-row justify-between gap-2">
-              <Text className="text-sm text-ink-muted">Payment</Text>
-              <Text className="text-sm font-bold text-ink">
-                {!selectedDocType || selectedDocType.fee <= 0
-                  ? 'Free'
-                  : paymentMethod === 'gcash'
-                    ? 'GCash'
-                    : 'Cash at Barangay Hall'}
-              </Text>
-            </View>
-            <View className="flex-row justify-between gap-2 border-t border-border pt-2">
-              <Text className="text-sm text-ink-muted">Est. Pickup Date</Text>
-              <Text className="text-sm font-extrabold text-primary">
+
+            <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
+              <Text className="text-sm font-semibold text-ink-muted">Est. Pickup Date</Text>
+              <Text className="text-base font-extrabold text-primary">
                 {estimatedPickupDate ? formatSlotDate(estimatedPickupDate) : '—'}
               </Text>
             </View>
           </View>
-
-          {formError ? <Banner tone="error" message={formError} /> : null}
-
-          {submitProgress ? <Banner tone="info" message={submitProgress} /> : null}
-
-          <Button
-            label={submitting ? 'Sending Request...' : 'Submit Document Request'}
-            icon="send"
-            size="lg"
-            loading={submitting}
-            disabled={documentTypes.length === 0}
-            onPress={() => void handleSubmit()}
-            fullWidth
-          />
         </View>
-      </GlassSurface>
-    </>
+      </Card>
+    </View>
   );
+
+  const nextStepMeta = REQUEST_STEPS[currentStep + 1];
 
   return (
     <KeyboardAvoidingView
@@ -1044,6 +1156,7 @@ export default function NewRequestScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
+        ref={scrollRef}
         className="flex-1"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
@@ -1052,7 +1165,7 @@ export default function NewRequestScreen() {
           paddingHorizontal: isDesktop ? 28 : 18,
         }}
       >
-        <View className={`mx-auto w-full gap-5 ${isDesktop ? 'max-w-6xl' : 'max-w-3xl'}`}>
+        <View className="mx-auto w-full max-w-3xl gap-5">
           {/* Clear Elderly-Friendly Page Header */}
           <View className="gap-1.5">
             <View className="flex-row flex-wrap items-center gap-2">
@@ -1064,44 +1177,42 @@ export default function NewRequestScreen() {
               ) : null}
             </View>
             <Text className="text-base leading-6 text-ink-muted">
-              Follow the 5 simple steps below. You can take photos of your IDs directly on this
+              Complete one quick step at a time. You can take photos of your IDs directly on this
               page.
             </Text>
           </View>
 
-          {/* 5-Step Progress Indicator */}
+          {/* 5-Step Progress Bar */}
           {!loadingData && documentTypes.length > 0 ? (
-            <GlassSurface intensity="subtle" borderRadius={16}>
-              <View className="flex-row flex-wrap items-center gap-2 p-3">
-                {stepStatus.map((step) => (
-                  <View
-                    key={step.num}
-                    className={`flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 ${
-                      step.done
-                        ? 'border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/60'
-                        : 'border-border bg-surface-muted'
-                    }`}
-                  >
-                    <View
-                      className={`h-5 w-5 items-center justify-center rounded-full ${
-                        step.done ? 'bg-emerald-600' : 'bg-border-strong'
-                      }`}
-                    >
-                      {step.done ? (
-                        <MaterialIcons name="check" size={12} color="#FFFFFF" />
-                      ) : (
-                        <Text className="text-[11px] font-bold text-white">{step.num}</Text>
-                      )}
-                    </View>
-                    <Text
-                      className={`text-xs font-bold ${
-                        step.done ? 'text-emerald-800 dark:text-emerald-300' : 'text-ink-muted'
-                      }`}
-                    >
-                      {step.label}
+            <StepProgressBar
+              steps={REQUEST_STEPS}
+              currentStep={currentStep}
+              highestReachedStep={highestReachedStep}
+              onStepPress={(idx) => goToStep(idx)}
+            />
+          ) : null}
+
+          {/* Selected document reminder strip on middle steps */}
+          {!loadingData && selectedDocType && currentStep >= 1 && currentStep <= 3 ? (
+            <GlassSurface intensity="subtle" borderRadius={14}>
+              <View className="flex-row items-center justify-between gap-2 px-4 py-2.5">
+                <View className="flex-1 flex-row items-center gap-2">
+                  <MaterialIcons name="description" size={18} color={colors.primary} />
+                  <Text className="flex-1 text-sm font-bold text-ink" numberOfLines={1}>
+                    {selectedDocType.name}{' '}
+                    <Text className="font-semibold text-primary">
+                      ({formatFee(selectedDocType.fee)})
                     </Text>
-                  </View>
-                ))}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => goToStep(0)}
+                  disabled={submitting}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                >
+                  <Text className="text-xs font-bold text-primary">Change</Text>
+                </Pressable>
               </View>
             </GlassSurface>
           ) : null}
@@ -1117,19 +1228,64 @@ export default function NewRequestScreen() {
 
           {loadingData ? (
             <LoadingState message="Loading available documents for your barangay..." />
-          ) : isDesktop ? (
-            <View className="flex-row items-start gap-6">
-              <View className="flex-1 gap-5">
-                {step1Card}
-                {step2And3Section}
-              </View>
-              <View className="w-[410px] gap-5">{step4And5Section}</View>
-            </View>
           ) : (
             <>
-              {step1Card}
-              {step2And3Section}
-              {step4And5Section}
+              {currentStep === 0 ? step1Card : null}
+              {currentStep === 1 ? step2Card : null}
+              {currentStep === 2 ? step3Card : null}
+              {currentStep === 3 ? step4Card : null}
+              {currentStep === 4 ? step5ReviewSection : null}
+
+              {/* Paginated Step Footer Controls */}
+              {documentTypes.length > 0 ? (
+                <GlassSurface intensity="regular" borderRadius={20}>
+                  <View className="gap-3.5 p-4">
+                    {formError ? <Banner tone="error" message={formError} /> : null}
+                    {submitProgress ? <Banner tone="info" message={submitProgress} /> : null}
+
+                    <View className="flex-row flex-wrap items-center gap-3">
+                      {currentStep > 0 ? (
+                        <View className="min-w-[116px]">
+                          <Button
+                            label="Back"
+                            icon="arrow-back"
+                            variant="outline"
+                            size="lg"
+                            disabled={submitting}
+                            onPress={handlePrevStep}
+                            fullWidth
+                          />
+                        </View>
+                      ) : null}
+
+                      <View className="min-w-[180px] flex-1">
+                        {currentStep < REQUEST_STEPS.length - 1 ? (
+                          <Button
+                            label={`Next: ${nextStepMeta?.shortLabel ?? 'Continue'}`}
+                            icon="arrow-forward"
+                            variant="primary"
+                            size="lg"
+                            disabled={submitting || !selectedDocType}
+                            onPress={handleNextStep}
+                            fullWidth
+                          />
+                        ) : (
+                          <Button
+                            label={submitting ? 'Sending Request...' : 'Submit Document Request'}
+                            icon="send"
+                            variant="primary"
+                            size="lg"
+                            loading={submitting}
+                            disabled={documentTypes.length === 0}
+                            onPress={() => void handleSubmit()}
+                            fullWidth
+                          />
+                        )}
+                      </View>
+                    </View>
+                  </View>
+                </GlassSurface>
+              ) : null}
             </>
           )}
         </View>

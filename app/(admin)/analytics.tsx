@@ -19,21 +19,16 @@ import {
   addDaysToDate,
   formatDateTime,
   formatFee,
-  formatTimeWindow,
+  formatSlotDate,
 } from '@/constants/format';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useLiveSync } from '@/hooks/useLiveSync';
 import { listDeletedAccountRecords } from '@/services/auditService';
 import { listAllRequests, subscribeToAllRequests } from '@/services/requestService';
-import {
-  getTodayManilaDate,
-  listPickupSlots,
-  subscribeToPickupSlots,
-} from '@/services/scheduleService';
+import { getTodayManilaDate } from '@/services/scheduleService';
 import { toServiceError } from '@/services/supabase';
 import type {
   DeletedAccountRecord,
-  PickupSlot,
   RequestWithDetails,
 } from '@/types/database';
 
@@ -76,7 +71,6 @@ export default function AdminAnalyticsScreen() {
 
   const [range, setRange] = useState<DateRangeKey>('30d');
   const [requests, setRequests] = useState<RequestWithDetails[]>([]);
-  const [slots, setSlots] = useState<PickupSlot[]>([]);
   const [deletedRecords, setDeletedRecords] = useState<DeletedAccountRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -85,13 +79,11 @@ export default function AdminAnalyticsScreen() {
   const loadAnalytics = useCallback(async (options: { silent?: boolean } = {}) => {
     if (!options.silent) setLoading(true);
     try {
-      const [reqRows, slotRows, archivedRows] = await Promise.all([
+      const [reqRows, archivedRows] = await Promise.all([
         listAllRequests({ limit: 500, ascending: false }),
-        listPickupSlots({}),
         listDeletedAccountRecords(100),
       ]);
       setRequests(reqRows);
-      setSlots(slotRows);
       setDeletedRecords(archivedRows);
       setErrorMessage(null);
     } catch (error) {
@@ -105,12 +97,7 @@ export default function AdminAnalyticsScreen() {
   }, []);
 
   const subscribeAnalytics = useCallback((notify: () => void) => {
-    const unsubReqs = subscribeToAllRequests(notify);
-    const unsubSlots = subscribeToPickupSlots(notify);
-    return () => {
-      unsubReqs();
-      unsubSlots();
-    };
+    return subscribeToAllRequests(notify);
   }, []);
 
   const { lastSyncedAt, markSynced } = useLiveSync({
@@ -122,13 +109,11 @@ export default function AdminAnalyticsScreen() {
     let active = true;
     void Promise.all([
       listAllRequests({ limit: 500, ascending: false }),
-      listPickupSlots({}),
       listDeletedAccountRecords(100),
     ])
-      .then(([reqRows, slotRows, archivedRows]) => {
+      .then(([reqRows, archivedRows]) => {
         if (!active) return;
         setRequests(reqRows);
-        setSlots(slotRows);
         setDeletedRecords(archivedRows);
         setErrorMessage(null);
         markSynced();
@@ -159,11 +144,6 @@ export default function AdminAnalyticsScreen() {
       return key !== null && key >= cutoffDate;
     });
   }, [requests, cutoffDate]);
-
-  const scopedSlots = useMemo(() => {
-    if (!cutoffDate) return slots;
-    return slots.filter((slot) => slot.slot_date >= cutoffDate);
-  }, [slots, cutoffDate]);
 
   const stats = useMemo(() => {
     const statusCounts = {
@@ -278,31 +258,25 @@ export default function AdminAnalyticsScreen() {
       };
     });
 
-    // Slot utilization by time window
-    let totalSlotBooked = 0;
-    let totalSlotCapacity = 0;
-    const windowMap = new Map<string, { booked: number; capacity: number; slots: number }>();
-    for (const slot of scopedSlots) {
-      totalSlotBooked += slot.booked_count;
-      totalSlotCapacity += slot.max_capacity;
-      const win = windowMap.get(slot.time_window) ?? { booked: 0, capacity: 0, slots: 0 };
-      win.booked += slot.booked_count;
-      win.capacity += slot.max_capacity;
-      win.slots += 1;
-      windowMap.set(slot.time_window, win);
+    // Upcoming estimated pickup dates for active queue items
+    const pickupDateMap = new Map<string, { total: number; ready: number }>();
+    for (const req of requests) {
+      if (req.status === 'completed' || req.status === 'rejected') continue;
+      const dateKey = req.estimated_pickup_date ?? req.pickup_slot?.slot_date ?? null;
+      if (!dateKey || dateKey < todayManila) continue;
+      const bucket = pickupDateMap.get(dateKey) ?? { total: 0, ready: 0 };
+      bucket.total += 1;
+      if (req.status === 'ready') bucket.ready += 1;
+      pickupDateMap.set(dateKey, bucket);
     }
 
-    const slotUtilizationPct =
-      totalSlotCapacity > 0 ? Math.round((totalSlotBooked / totalSlotCapacity) * 100) : 0;
-
-    const windowStats = Array.from(windowMap.entries())
+    const upcomingPickupStats = Array.from(pickupDateMap.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([window, info]) => ({
-        window,
-        booked: info.booked,
-        capacity: info.capacity,
-        slots: info.slots,
-        pct: info.capacity > 0 ? Math.round((info.booked / info.capacity) * 100) : 0,
+      .slice(0, 7)
+      .map(([date, info]) => ({
+        date,
+        total: info.total,
+        ready: info.ready,
       }));
 
     const docStats = Array.from(docMap.values()).sort((a, b) => b.count - a.count);
@@ -323,13 +297,10 @@ export default function AdminAnalyticsScreen() {
       rejectedProofs,
       deletedAccountRequests,
       dailyBuckets,
-      totalSlotBooked,
-      totalSlotCapacity,
-      slotUtilizationPct,
-      windowStats,
+      upcomingPickupStats,
       docStats,
     };
-  }, [scopedRequests, scopedSlots, requests, range, todayManila]);
+  }, [scopedRequests, requests, range, todayManila]);
 
   return (
     <ScrollView
@@ -460,11 +431,11 @@ export default function AdminAnalyticsScreen() {
                 tone="primary"
               />
               <KpiStatTile
-                label="Slot Utilization"
-                value={`${stats.slotUtilizationPct}%`}
-                hint={`${stats.totalSlotBooked}/${stats.totalSlotCapacity} seats booked`}
-                icon="event-available"
-                tone={stats.slotUtilizationPct >= 85 ? 'warning' : 'default'}
+                label="Active Queue"
+                value={stats.activeQueueCount}
+                hint={`${stats.statusCounts.pending} pending · ${stats.statusCounts.ready} ready`}
+                icon="pending-actions"
+                tone={stats.activeQueueCount >= 20 ? 'warning' : 'default'}
               />
               <KpiStatTile
                 label="Retained Archives"
@@ -585,7 +556,7 @@ export default function AdminAnalyticsScreen() {
               </View>
             </View>
 
-            {/* Document Popularity & Pickup Window Utilization */}
+            {/* Document Popularity & Upcoming Estimated Pickups */}
             <View className="gap-6 lg:flex-row">
               <View className="flex-1">
                 <Card
@@ -616,30 +587,28 @@ export default function AdminAnalyticsScreen() {
 
               <View className="flex-1">
                 <Card
-                  title="Pickup Window Utilization"
-                  subtitle="Aggregated counter load per scheduled time block."
+                  title="Upcoming Estimated Pickups"
+                  subtitle="Active requests grouped by their automatically computed pickup dates."
                 >
-                  {stats.windowStats.length === 0 ? (
+                  {stats.upcomingPickupStats.length === 0 ? (
                     <EmptyState
-                      icon="event-note"
-                      title="No pickup windows scheduled"
-                      description="Create pickup schedules to track counter slot demand."
+                      icon="event-available"
+                      title="No upcoming estimated pickups"
+                      description="Estimated pickup dates populate automatically from each document's configured processing time."
                     />
                   ) : (
                     <HorizontalBarList
                       mode="relative"
-                      items={stats.windowStats.map((w) => ({
-                        key: w.window,
-                        label: formatTimeWindow(w.window),
-                        value: w.pct,
-                        formattedValue: `${w.pct}% (${w.booked}/${w.capacity})`,
-                        subtitle: `Across ${w.slots} scheduled ${w.slots === 1 ? 'date' : 'dates'}`,
-                        color:
-                          w.pct >= 90
-                            ? colors.danger
-                            : w.pct >= 70
-                              ? colors.warning
-                              : colors.success,
+                      items={stats.upcomingPickupStats.map((item) => ({
+                        key: item.date,
+                        label:
+                          item.date === todayManila
+                            ? `Today · ${formatSlotDate(item.date)}`
+                            : formatSlotDate(item.date),
+                        value: item.total,
+                        formattedValue: `${item.total} ${item.total === 1 ? 'req' : 'reqs'}`,
+                        subtitle: `${item.ready} ready for counter release`,
+                        color: item.date === todayManila ? colors.primary : colors.success,
                       }))}
                     />
                   )}

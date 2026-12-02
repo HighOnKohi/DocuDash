@@ -44,7 +44,7 @@ const ASSIGNABLE_ROLES: { value: UserRole; label: string; description: string }[
   {
     value: 'staff',
     label: 'Barangay Staff',
-    description: 'Processes requests, schedules pickups, and verifies QR/payments.',
+    description: 'Processes requests, customizes barangay documents, and verifies QR/payments.',
   },
   {
     value: 'admin',

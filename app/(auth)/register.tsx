@@ -29,6 +29,7 @@ import { PrivacyPolicyModal } from '@/components/PrivacyPolicyModal';
 import { SettingsButton } from '@/components/SettingsModal';
 import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
+import { StepProgressBar, type StepProgressItem } from '@/components/StepProgressBar';
 import { TermsModal } from '@/components/TermsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { sanitizePhoneInput, validatePhilippinePhoneNumber } from '@/constants/phone';
@@ -36,6 +37,14 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { toServiceError } from '@/services/supabase';
 import type { BotVerifyResponse, OAuthProvider } from '@/types/database';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const REGISTER_STEPS: readonly StepProgressItem[] = [
+  { key: 'personal', label: 'Personal Details', shortLabel: 'Personal' },
+  { key: 'address', label: 'Barangay & Address', shortLabel: 'Address' },
+  { key: 'security', label: 'Password & Consent', shortLabel: 'Security' },
+];
 
 export default function RegisterScreen() {
   const insets = useSafeAreaInsets();
@@ -45,6 +54,10 @@ export default function RegisterScreen() {
   const { signUp, signInWithOAuth, signInWithGoogleIdToken, configError } = useAuth();
   const { colors } = useTheme();
   const glassCanvasStyle = useGlassCanvasStyle();
+
+  // Pagination state
+  const [currentStep, setCurrentStep] = useState(0);
+  const [highestReachedStep, setHighestReachedStep] = useState(0);
 
   // Bot protection
   const [botVerification, setBotVerification] = useState<BotVerifyResponse | null>(null);
@@ -85,6 +98,96 @@ export default function RegisterScreen() {
   const handleResetBotCheck = useCallback(() => {
     setBotVerification(null);
   }, []);
+
+  function scrollToTop() {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }
+
+  function validateStep(stepIndex: number): string | null {
+    if (stepIndex === 0) {
+      if (requiresBotProtection && !botVerification) {
+        return 'Please complete the "I am not a robot" verification above first.';
+      }
+      if (fullName.trim().length < 2) {
+        return 'Please enter your full name (at least 2 characters).';
+      }
+      const trimmedEmail = email.trim();
+      if (!trimmedEmail || !EMAIL_PATTERN.test(trimmedEmail)) {
+        return 'Please enter a valid email address.';
+      }
+      const phoneCheck = validatePhilippinePhoneNumber(contactNumber);
+      if (!phoneCheck.ok) {
+        return phoneCheck.error;
+      }
+      return null;
+    }
+
+    if (stepIndex === 1) {
+      const resolvedAddress = validateAndResolvePhilippineAddress(addressValue);
+      if (!resolvedAddress.ok) {
+        return resolvedAddress.error;
+      }
+      return null;
+    }
+
+    if (stepIndex === 2) {
+      if (requiresBotProtection && !botVerification) {
+        return 'Please complete the "I am not a robot" verification below before creating your account.';
+      }
+      if (password.length < 8) {
+        return 'Password must be at least 8 characters long.';
+      }
+      if (password !== confirmPassword) {
+        return 'Passwords do not match.';
+      }
+      if (!privacyConsentAccepted) {
+        return 'You must agree to the Data Privacy Act (RA 10173) consent notice to register.';
+      }
+      if (!termsAccepted) {
+        return 'You must agree to the Terms & Conditions to register.';
+      }
+      return null;
+    }
+
+    return null;
+  }
+
+  function goToStep(targetIndex: number) {
+    const clamped = Math.min(Math.max(targetIndex, 0), REGISTER_STEPS.length - 1);
+    if (clamped > currentStep) {
+      for (let i = currentStep; i < clamped; i += 1) {
+        const err = validateStep(i);
+        if (err) {
+          setCurrentStep(i);
+          setErrorMessage(err);
+          setErrorCode(null);
+          return;
+        }
+      }
+    }
+    setErrorMessage(null);
+    setErrorCode(null);
+    setOauthError(null);
+    setCurrentStep(clamped);
+    setHighestReachedStep((prev) => Math.max(prev, clamped));
+    scrollToTop();
+  }
+
+  function handleNextStep() {
+    const err = validateStep(currentStep);
+    if (err) {
+      setErrorMessage(err);
+      setErrorCode(null);
+      return;
+    }
+    goToStep(currentStep + 1);
+  }
+
+  function handlePrevStep() {
+    if (currentStep > 0) {
+      goToStep(currentStep - 1);
+    }
+  }
 
   async function handleOAuthSignUp(provider: OAuthProvider) {
     setErrorMessage(null);
@@ -143,54 +246,29 @@ export default function RegisterScreen() {
     setErrorCode(null);
     setOauthError(null);
 
-    if (requiresBotProtection && !botVerification) {
-      setErrorMessage(
-        'Please complete the "I am not a robot" verification at the top of this form first.'
-      );
-      return;
-    }
-
-    if (fullName.trim().length < 2) {
-      setErrorMessage('Please enter your full name (at least 2 characters).');
-      return;
-    }
-
-    if (!email.trim()) {
-      setErrorMessage('Please enter your email address.');
-      return;
+    for (let i = 0; i <= 2; i += 1) {
+      const err = validateStep(i);
+      if (err) {
+        setCurrentStep(i);
+        setErrorMessage(err);
+        if (i !== currentStep) scrollToTop();
+        return;
+      }
     }
 
     const phoneCheck = validatePhilippinePhoneNumber(contactNumber);
     if (!phoneCheck.ok) {
+      setCurrentStep(0);
       setErrorMessage(phoneCheck.error);
+      scrollToTop();
       return;
     }
 
     const resolvedAddress = validateAndResolvePhilippineAddress(addressValue);
     if (!resolvedAddress.ok) {
+      setCurrentStep(1);
       setErrorMessage(resolvedAddress.error);
-      return;
-    }
-
-    if (password.length < 8) {
-      setErrorMessage('Password must be at least 8 characters long.');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setErrorMessage('Passwords do not match.');
-      return;
-    }
-
-    if (!privacyConsentAccepted) {
-      setErrorMessage(
-        'You must agree to the Data Privacy Act (RA 10173) consent notice to register.'
-      );
-      return;
-    }
-
-    if (!termsAccepted) {
-      setErrorMessage('You must agree to the Terms & Conditions to register.');
+      scrollToTop();
       return;
     }
 
@@ -525,8 +603,70 @@ export default function RegisterScreen() {
     </View>
   );
 
-  const submitSection = (
-    <View className="gap-4 pt-2">
+  const summaryPreview = (
+    <View className="gap-1.5 rounded-2xl border border-border bg-surface-muted px-4 py-3">
+      <View className="flex-row items-center justify-between gap-2">
+        <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+          Account Summary
+        </Text>
+        <Pressable onPress={() => goToStep(0)} disabled={isBusy} hitSlop={8}>
+          <Text className="text-xs font-bold text-primary">Edit Details</Text>
+        </Pressable>
+      </View>
+      <Text className="text-sm font-bold text-ink" numberOfLines={1}>
+        {fullName.trim() || 'Resident'} · {email.trim() || 'No email'}
+      </Text>
+      <Text className="text-xs text-ink-muted" numberOfLines={1}>
+        {addressValue.manualAddressMode
+          ? addressValue.manualAddress.trim() || 'Manual barangay address'
+          : [addressValue.barangay?.name, addressValue.city?.name, addressValue.province?.name]
+              .filter(Boolean)
+              .join(', ') || 'Selected Philippine address'}
+      </Text>
+    </View>
+  );
+
+  const nextRegisterStep = REGISTER_STEPS[currentStep + 1];
+
+  const activeStepContent = (
+    <View className="gap-5">
+      {currentStep === 0 ? (
+        <>
+          {verificationSection}
+          {personalDetailsSection}
+        </>
+      ) : null}
+
+      {currentStep === 1 ? (
+        <PhilippineAddressFields
+          value={addressValue}
+          onChange={setAddressValue}
+          disabled={isBusy}
+        />
+      ) : null}
+
+      {currentStep === 2 ? (
+        <>
+          {summaryPreview}
+          {securitySection}
+          {privacyTermsSection}
+          {requiresBotProtection && !botVerification ? (
+            <BotProtectionField
+              key={`step3-${botResetKey}`}
+              disabled={isBusy || Boolean(configError)}
+              verifiedToken={null}
+              expiresAt={null}
+              onVerified={setBotVerification}
+              onReset={handleResetBotCheck}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </View>
+  );
+
+  const stepNavigationSection = (
+    <View className="gap-4 pt-1">
       {errorMessage ? (
         <Banner
           tone="error"
@@ -540,28 +680,64 @@ export default function RegisterScreen() {
         />
       ) : null}
 
-      <Pressable
-        onPress={() => void handleSubmit()}
-        disabled={Boolean(configError) || isBusy}
-        accessibilityRole="button"
-        accessibilityLabel="Create Account"
-        accessibilityState={{
-          disabled: Boolean(configError) || isBusy,
-          busy: submitting,
-        }}
-        className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
-          configError ? 'opacity-45' : ''
-        }`}
-        style={({ pressed }) =>
-          pressed && !configError && !isBusy ? { opacity: 0.9 } : undefined
-        }
-      >
-        {submitting ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+      <View className="flex-row items-center gap-3">
+        {currentStep > 0 ? (
+          <Pressable
+            onPress={handlePrevStep}
+            disabled={isBusy}
+            accessibilityRole="button"
+            accessibilityLabel="Previous step"
+            className="min-h-[54px] flex-row items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-5"
+            style={({ pressed }) => (pressed && !isBusy ? { opacity: 0.85 } : undefined)}
+          >
+            <MaterialIcons name="arrow-back" size={18} color={colors.ink} />
+            <Text className="text-sm font-bold text-ink">Back</Text>
+          </Pressable>
+        ) : null}
+
+        {currentStep < REGISTER_STEPS.length - 1 ? (
+          <Pressable
+            onPress={handleNextStep}
+            disabled={Boolean(configError) || isBusy}
+            accessibilityRole="button"
+            accessibilityLabel={`Next: ${nextRegisterStep?.label ?? 'Continue'}`}
+            className={`min-h-[54px] flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
+              configError ? 'opacity-45' : ''
+            }`}
+            style={({ pressed }) =>
+              pressed && !configError && !isBusy ? { opacity: 0.9 } : undefined
+            }
+          >
+            <Text className="text-base font-bold text-white">
+              Next: {nextRegisterStep?.shortLabel ?? 'Continue'}
+            </Text>
+            <MaterialIcons name="arrow-forward" size={18} color="#FFFFFF" />
+          </Pressable>
         ) : (
-          <Text className="text-base font-bold text-white">Create Account</Text>
+          <Pressable
+            onPress={() => void handleSubmit()}
+            disabled={Boolean(configError) || isBusy}
+            accessibilityRole="button"
+            accessibilityLabel="Create Account"
+            accessibilityState={{
+              disabled: Boolean(configError) || isBusy,
+              busy: submitting,
+            }}
+            className={`min-h-[54px] flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
+              configError ? 'opacity-45' : ''
+            }`}
+            style={({ pressed }) =>
+              pressed && !configError && !isBusy ? { opacity: 0.9 } : undefined
+            }
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text className="text-base font-bold text-white">Create Account</Text>
+            )}
+          </Pressable>
         )}
-      </Pressable>
+      </View>
 
       <View className="flex-row items-center justify-center gap-1.5">
         <Text className="text-sm text-ink-muted">Already have an account?</Text>
@@ -594,20 +770,19 @@ export default function RegisterScreen() {
               paddingBottom: insets.bottom + 40,
             }}
           >
-            <View className="mx-auto w-full max-w-5xl">
+            <View className="mx-auto w-full max-w-2xl">
               <GlassSurface intensity="prominent" borderRadius={24} style={{ padding: 32 }}>
                 {confirmationView ? (
                   <View className="mx-auto w-full max-w-md">{confirmationView}</View>
                 ) : (
                   <View className="gap-6">
                     <View className="flex-row items-center justify-between gap-4 border-b border-border pb-5">
-                      <View className="gap-1">
+                      <View className="flex-1 gap-1">
                         <Text className="text-2xl font-extrabold tracking-tight text-ink">
                           Create Resident Account
                         </Text>
                         <Text className="text-sm text-ink-muted">
-                          Verify via Cloudflare Turnstile, then register with Google or fill in your
-                          barangay details below.
+                          Complete 3 quick steps to register your barangay resident account.
                         </Text>
                       </View>
                       <Image
@@ -621,23 +796,17 @@ export default function RegisterScreen() {
 
                     {configError ? <Banner tone="warning" message={configError} /> : null}
 
-                    <View className="flex-row items-start gap-8">
-                      <View className="flex-1 gap-6">
-                        {verificationSection}
-                        {personalDetailsSection}
-                        {securitySection}
-                      </View>
+                    <StepProgressBar
+                      steps={REGISTER_STEPS}
+                      currentStep={currentStep}
+                      highestReachedStep={highestReachedStep}
+                      onStepPress={(idx) => goToStep(idx)}
+                      compact
+                    />
 
-                      <View className="flex-1 gap-6">
-                        <PhilippineAddressFields
-                          value={addressValue}
-                          onChange={setAddressValue}
-                          disabled={isBusy}
-                        />
-                        {privacyTermsSection}
-                        {submitSection}
-                      </View>
-                    </View>
+                    {activeStepContent}
+
+                    {stepNavigationSection}
                   </View>
                 )}
               </GlassSurface>
@@ -657,13 +826,13 @@ export default function RegisterScreen() {
             paddingHorizontal: 24,
           }}
         >
-          <View className="mx-auto w-full max-w-md flex-1 justify-between gap-6">
+          <View className="mx-auto w-full max-w-md flex-1 justify-between gap-5">
             {/* Minimal top bar */}
             <View className="flex-row items-center justify-between gap-2">
               <Pressable
-                onPress={() => router.replace('/(auth)')}
+                onPress={() => (currentStep > 0 ? handlePrevStep() : router.replace('/(auth)'))}
                 accessibilityRole="button"
-                accessibilityLabel="Back to home"
+                accessibilityLabel={currentStep > 0 ? 'Previous registration step' : 'Back to home'}
                 hitSlop={8}
                 className="flex-row items-center gap-1.5 rounded-full py-1.5 pr-2"
               >
@@ -675,45 +844,43 @@ export default function RegisterScreen() {
             </View>
 
             {confirmationView ?? (
-              <>
-                {/* Centered Brand Header */}
-                <View className="items-center gap-2.5 pt-2">
-                  <Image
-                    source={logoSource}
-                    resizeMode="contain"
-                    style={{ width: 56, height: 56, borderRadius: 14 }}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no"
-                  />
-                  <View className="items-center gap-0.5">
-                    <Text className="text-2xl font-extrabold tracking-tight text-ink">
-                      Create Account
-                    </Text>
-                    <Text className="text-center text-sm text-ink-muted">
-                      Register to request barangay documents online.
-                    </Text>
+              <View className="flex-1 justify-between gap-5">
+                <View className="gap-5">
+                  {/* Centered Brand Header */}
+                  <View className="items-center gap-2.5 pt-1">
+                    <Image
+                      source={logoSource}
+                      resizeMode="contain"
+                      style={{ width: 52, height: 52, borderRadius: 14 }}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no"
+                    />
+                    <View className="items-center gap-0.5">
+                      <Text className="text-2xl font-extrabold tracking-tight text-ink">
+                        Create Account
+                      </Text>
+                      <Text className="text-center text-sm text-ink-muted">
+                        Register in 3 easy steps to request barangay documents online.
+                      </Text>
+                    </View>
                   </View>
-                </View>
 
-                {configError ? <Banner tone="warning" message={configError} /> : null}
+                  {configError ? <Banner tone="warning" message={configError} /> : null}
 
-                {verificationSection}
-
-                {/* Form sections */}
-                <View className="gap-6">
-                  {personalDetailsSection}
-                  <PhilippineAddressFields
-                    value={addressValue}
-                    onChange={setAddressValue}
-                    disabled={isBusy}
+                  <StepProgressBar
+                    steps={REGISTER_STEPS}
+                    currentStep={currentStep}
+                    highestReachedStep={highestReachedStep}
+                    onStepPress={(idx) => goToStep(idx)}
+                    compact
                   />
-                  {securitySection}
-                  {privacyTermsSection}
+
+                  {activeStepContent}
                 </View>
 
                 {/* Bottom CTA zone */}
-                {submitSection}
-              </>
+                {stepNavigationSection}
+              </View>
             )}
           </View>
         </ScrollView>

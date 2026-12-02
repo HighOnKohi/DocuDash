@@ -175,15 +175,17 @@ export default function AdminScannerScreen() {
                     <View className="flex-row justify-between gap-2">
                       <Text className="text-xs text-ink-subtle">Fee Due</Text>
                       <Text className="text-sm font-bold text-primary">
-                        {formatFee(lastVerified.documentType.fee)}
+                        {formatFee(lastVerified.request.payment_amount || lastVerified.documentType.fee)}
                       </Text>
                     </View>
                     <View className="flex-row justify-between gap-2">
-                      <Text className="text-xs text-ink-subtle">Scheduled Slot</Text>
+                      <Text className="text-xs text-ink-subtle">Estimated Pickup</Text>
                       <Text className="text-xs font-semibold text-ink">
-                        {lastVerified.pickupSlot
-                          ? `${formatSlotDate(lastVerified.pickupSlot.slot_date)} · ${formatTimeWindow(lastVerified.pickupSlot.time_window)}`
-                          : 'Walk-in / no slot'}
+                        {lastVerified.request.estimated_pickup_date
+                          ? formatSlotDate(lastVerified.request.estimated_pickup_date)
+                          : lastVerified.pickupSlot
+                            ? `${formatSlotDate(lastVerified.pickupSlot.slot_date)} · ${formatTimeWindow(lastVerified.pickupSlot.time_window)}`
+                            : 'Ready to claim'}
                       </Text>
                     </View>
                   </View>

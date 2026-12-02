@@ -28,13 +28,9 @@ import {
 import { useTheme } from '@/contexts/ThemeContext';
 import { useLiveSync } from '@/hooks/useLiveSync';
 import { listAllRequests, subscribeToAllRequests } from '@/services/requestService';
-import {
-  getTodayManilaDate,
-  listPickupSlots,
-  subscribeToPickupSlots,
-} from '@/services/scheduleService';
+import { getTodayManilaDate } from '@/services/scheduleService';
 import { toServiceError } from '@/services/supabase';
-import type { PickupSlot, RequestStatus, RequestWithDetails } from '@/types/database';
+import type { RequestStatus, RequestWithDetails } from '@/types/database';
 
 type QueueFilter = 'all' | RequestStatus;
 
@@ -53,43 +49,30 @@ export default function AdminDashboardScreen() {
   const todayManila = useMemo(() => getTodayManilaDate(), []);
 
   const [requests, setRequests] = useState<RequestWithDetails[]>([]);
-  const [todaySlots, setTodaySlots] = useState<PickupSlot[]>([]);
   const [statusFilter, setStatusFilter] = useState<QueueFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const loadData = useCallback(
-    async (options: { silent?: boolean } = {}) => {
-      if (!options.silent) setLoading(true);
-      try {
-        const [allReqs, slots] = await Promise.all([
-          listAllRequests({ limit: 300, ascending: true }),
-          listPickupSlots({ fromDate: todayManila, toDate: todayManila }),
-        ]);
-        setRequests(allReqs);
-        setTodaySlots(slots);
-        setErrorMessage(null);
-      } catch (error) {
-        if (!options.silent) {
-          setErrorMessage(toServiceError(error, 'Unable to load barangay queue.').message);
-        }
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
+  const loadData = useCallback(async (options: { silent?: boolean } = {}) => {
+    if (!options.silent) setLoading(true);
+    try {
+      const allReqs = await listAllRequests({ limit: 300, ascending: true });
+      setRequests(allReqs);
+      setErrorMessage(null);
+    } catch (error) {
+      if (!options.silent) {
+        setErrorMessage(toServiceError(error, 'Unable to load barangay queue.').message);
       }
-    },
-    [todayManila]
-  );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
   const subscribeQueue = useCallback((notify: () => void) => {
-    const unsubReqs = subscribeToAllRequests(notify);
-    const unsubSlots = subscribeToPickupSlots(notify);
-    return () => {
-      unsubReqs();
-      unsubSlots();
-    };
+    return subscribeToAllRequests(notify);
   }, []);
 
   const { lastSyncedAt, markSynced } = useLiveSync({
@@ -99,14 +82,10 @@ export default function AdminDashboardScreen() {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      listAllRequests({ limit: 300, ascending: true }),
-      listPickupSlots({ fromDate: todayManila, toDate: todayManila }),
-    ])
-      .then(([allReqs, slots]) => {
+    void listAllRequests({ limit: 300, ascending: true })
+      .then((allReqs) => {
         if (!active) return;
         setRequests(allReqs);
-        setTodaySlots(slots);
         setErrorMessage(null);
         markSynced();
       })
@@ -121,7 +100,7 @@ export default function AdminDashboardScreen() {
     return () => {
       active = false;
     };
-  }, [todayManila, markSynced]);
+  }, [markSynced]);
 
   const metrics = useMemo(() => {
     const counts: Record<QueueFilter, number> = {
@@ -138,7 +117,8 @@ export default function AdminDashboardScreen() {
 
     for (const req of requests) {
       counts[req.status] += 1;
-      if (req.status === 'ready' && req.pickup_slot?.slot_date === todayManila) {
+      const expectedDate = req.estimated_pickup_date ?? req.pickup_slot?.slot_date ?? null;
+      if (req.status === 'ready' && expectedDate === todayManila) {
         todayPickupsReady += 1;
       }
       if (req.status === 'completed' && req.completed_at?.startsWith(todayManila)) {
@@ -146,17 +126,12 @@ export default function AdminDashboardScreen() {
       }
     }
 
-    const todayBooked = todaySlots.reduce((sum, s) => sum + s.booked_count, 0);
-    const todayCapacity = todaySlots.reduce((sum, s) => sum + s.max_capacity, 0);
-
     return {
       counts,
       todayPickupsReady,
       todayCompleted,
-      todayBooked,
-      todayCapacity,
     };
-  }, [requests, todaySlots, todayManila]);
+  }, [requests, todayManila]);
 
   const filteredRequests = useMemo(() => {
     const needle = searchQuery.trim().toLowerCase();
@@ -202,7 +177,7 @@ export default function AdminDashboardScreen() {
               <LiveStatusPill lastSyncedAt={lastSyncedAt} />
             </View>
             <Text className="text-sm text-ink-muted">
-              {formatSlotDate(todayManila)} · Auto-refreshing queue &amp; slot capacity
+              {formatSlotDate(todayManila)} · Live auto-refreshing barangay queue
             </Text>
           </View>
           <View className="flex-row flex-wrap items-center gap-2.5">
@@ -259,7 +234,7 @@ export default function AdminDashboardScreen() {
               </View>
               <Text className="mt-1.5 text-3xl font-bold text-primary">{metrics.counts.ready}</Text>
               <Text className="mt-0.5 text-xs text-ink-muted">
-                {metrics.todayPickupsReady} scheduled today
+                {metrics.todayPickupsReady} estimated today
               </Text>
             </View>
           </GlassSurface>
@@ -267,69 +242,18 @@ export default function AdminDashboardScreen() {
           <GlassSurface intensity="subtle" borderRadius={16} style={{ minWidth: 155, flex: 1 }}>
             <View className="p-4">
               <View className="flex-row items-center justify-between">
-                <Text className="text-xs font-semibold text-ink-subtle">Today&apos;s Capacity</Text>
-                <MaterialIcons name="event-available" size={18} color={colors.success} />
+                <Text className="text-xs font-semibold text-ink-subtle">Released Today</Text>
+                <MaterialIcons name="task-alt" size={18} color={colors.success} />
               </View>
               <Text className="mt-1.5 text-3xl font-bold text-ink">
-                {metrics.todayBooked}
-                <Text className="text-lg font-medium text-ink-subtle">/{metrics.todayCapacity}</Text>
+                {metrics.todayCompleted}
               </Text>
               <Text className="mt-0.5 text-xs text-ink-muted">
-                {metrics.todayCompleted} released today
+                {metrics.counts.completed} total completed
               </Text>
             </View>
           </GlassSurface>
         </GlassGroup>
-
-        {/* Today's pickup windows summary */}
-        {todaySlots.length > 0 ? (
-          <Card
-            title="Today's Pickup Windows"
-            subtitle="Live counter load for today (Asia/Manila)."
-            rightSlot={
-              <Button
-                label="Edit Slots"
-                variant="ghost"
-                size="sm"
-                onPress={() => router.push('/(admin)/schedules')}
-              />
-            }
-          >
-            <View className="flex-row flex-wrap gap-3">
-              {todaySlots.map((slot) => {
-                const ratio = slot.max_capacity > 0 ? slot.booked_count / slot.max_capacity : 0;
-                const isFull = slot.booked_count >= slot.max_capacity;
-                return (
-                  <View
-                    key={slot.id}
-                    className="min-w-[190px] flex-1 gap-1.5 rounded-lg border border-border bg-surface-muted p-3"
-                  >
-                    <View className="flex-row items-center justify-between gap-2">
-                      <Text className="text-xs font-bold text-ink">
-                        {formatTimeWindow(slot.time_window)}
-                      </Text>
-                      <Text
-                        className={`text-xs font-bold ${
-                          isFull ? 'text-red-700 dark:text-red-400' : 'text-ink-muted'
-                        }`}
-                      >
-                        {slot.booked_count}/{slot.max_capacity}
-                      </Text>
-                    </View>
-                    <View className="h-1.5 overflow-hidden rounded-full bg-border">
-                      <View
-                        className={`h-full rounded-full ${
-                          isFull ? 'bg-red-600' : ratio >= 0.75 ? 'bg-amber-600' : 'bg-emerald-600'
-                        }`}
-                        style={{ width: `${Math.min(ratio * 100, 100)}%` }}
-                      />
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          </Card>
-        ) : null}
 
         {errorMessage ? (
           <Banner
