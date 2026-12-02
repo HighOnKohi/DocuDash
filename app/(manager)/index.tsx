@@ -7,6 +7,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { GlassGroup, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
+import { FadeSlideIn, getStaggerDelay, MOTION_DURATION } from '@/components/MotionPrimitives';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { formatAuditAction, formatDateTime } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -17,11 +18,13 @@ function MetricTile({
   value,
   hint,
   tone = 'default',
+  index = 0,
 }: {
   label: string;
   value: number;
   hint: string;
   tone?: 'default' | 'primary' | 'warning' | 'success';
+  index?: number;
 }) {
   const { isDark } = useTheme();
   const toneStyle = {
@@ -41,24 +44,29 @@ function MetricTile({
   }[tone];
 
   return (
-    <GlassSurface
-      intensity="subtle"
-      borderRadius={16}
-      tintColor={toneStyle.tint}
-      style={{
-        minWidth: 160,
-        flex: 1,
-        ...(toneStyle.borderColor ? { borderColor: toneStyle.borderColor } : null),
-      }}
+    <FadeSlideIn
+      delay={getStaggerDelay(index)}
+      duration={MOTION_DURATION.enter}
+      style={{ minWidth: 160, flex: 1 }}
     >
-      <View className="gap-1 p-4">
-        <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-          {label}
-        </Text>
-        <Text className="text-2xl font-extrabold text-ink">{value}</Text>
-        <Text className="text-xs text-ink-muted">{hint}</Text>
-      </View>
-    </GlassSurface>
+      <GlassSurface
+        intensity="subtle"
+        borderRadius={16}
+        tintColor={toneStyle.tint}
+        style={{
+          flex: 1,
+          ...(toneStyle.borderColor ? { borderColor: toneStyle.borderColor } : null),
+        }}
+      >
+        <View className="gap-1 p-4">
+          <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+            {label}
+          </Text>
+          <Text className="text-2xl font-extrabold text-ink">{value}</Text>
+          <Text className="text-xs text-ink-muted">{hint}</Text>
+        </View>
+      </GlassSurface>
+    </FadeSlideIn>
   );
 }
 
@@ -119,59 +127,65 @@ export default function ManagerOverviewScreen() {
       ) : null}
 
       {/* RA 10173 Data Minimization Guarantee */}
-      <GlassSurface
-        intensity="subtle"
-        borderRadius={16}
-        tintColor={isDark ? 'rgba(6, 78, 59, 0.34)' : 'rgba(236, 253, 245, 0.84)'}
-        style={{
-          borderColor: isDark ? 'rgba(52, 211, 153, 0.36)' : 'rgba(167, 243, 208, 0.9)',
-        }}
-      >
-        <View className="flex-row items-start gap-3 p-4">
-          <MaterialIcons
-            name="verified-user"
-            size={22}
-            color={colors.success}
-            style={{ marginTop: 2 }}
-          />
-          <View className="flex-1 gap-1">
-            <Text className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
-              RA 10173 Privacy-by-Design Boundary Active
-            </Text>
-            <Text className="text-xs leading-5 text-emerald-800 dark:text-emerald-300">
-              In compliance with the Philippine Data Privacy Act of 2012, the App Manager interface
-              intentionally omits residential addresses, personal contact numbers, uploaded government
-              IDs, request purposes, QR pickup tokens, and resident GCash payment proofs. Only
-              account governance, barangay onboarding, document catalog settings, and aggregate
-              telemetry are accessible here.
-            </Text>
+      <FadeSlideIn duration={MOTION_DURATION.enter}>
+        <GlassSurface
+          intensity="subtle"
+          borderRadius={16}
+          tintColor={isDark ? 'rgba(6, 78, 59, 0.34)' : 'rgba(236, 253, 245, 0.84)'}
+          style={{
+            borderColor: isDark ? 'rgba(52, 211, 153, 0.36)' : 'rgba(167, 243, 208, 0.9)',
+          }}
+        >
+          <View className="flex-row items-start gap-3 p-4">
+            <MaterialIcons
+              name="verified-user"
+              size={22}
+              color={colors.success}
+              style={{ marginTop: 2 }}
+            />
+            <View className="flex-1 gap-1">
+              <Text className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                RA 10173 Privacy-by-Design Boundary Active
+              </Text>
+              <Text className="text-xs leading-5 text-emerald-800 dark:text-emerald-300">
+                In compliance with the Philippine Data Privacy Act of 2012, the App Manager interface
+                intentionally omits residential addresses, personal contact numbers, uploaded government
+                IDs, request purposes, QR pickup tokens, and resident GCash payment proofs. Only
+                account governance, barangay onboarding, document catalog settings, and aggregate
+                telemetry are accessible here.
+              </Text>
+            </View>
           </View>
-        </View>
-      </GlassSurface>
+        </GlassSurface>
+      </FadeSlideIn>
 
       {data ? (
         <>
           {/* Core Metrics */}
           <GlassGroup spacing={12} className="flex-row flex-wrap gap-3">
             <MetricTile
+              index={0}
               label="Total Accounts"
               value={data.metrics.totalUsers}
               hint={`${data.metrics.residentCount} resident · ${data.metrics.staffCount} staff · ${data.metrics.adminCount} admin`}
               tone="primary"
             />
             <MetricTile
+              index={1}
               label="Pending Admin Requests"
               value={data.metrics.pendingAdminRequests}
               hint="Awaiting barangay onboarding review"
               tone={data.metrics.pendingAdminRequests > 0 ? 'warning' : 'default'}
             />
             <MetricTile
+              index={2}
               label="Active Barangays"
               value={data.metrics.activeBarangays}
               hint={`${data.metrics.totalBarangays} total registered LGU offices`}
               tone="success"
             />
             <MetricTile
+              index={3}
               label="Aggregate Requests"
               value={data.metrics.requestCounts.total}
               hint={`${data.metrics.requestCounts.pending + data.metrics.requestCounts.reviewing} in review · ${data.metrics.requestCounts.ready} ready · ${data.metrics.requestCounts.completed} released`}

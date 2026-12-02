@@ -10,7 +10,7 @@ import { Button } from '@/components/Button';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
 import { FloatingPillNavBar } from '@/components/FloatingPillNavBar';
 import { GlassBlurTarget, GlassSurface } from '@/components/GlassSurface';
-import { ScalePressable } from '@/components/MotionPrimitives';
+import { AnimatedScreenTransition, ScalePressable } from '@/components/MotionPrimitives';
 import { SettingsButton } from '@/components/SettingsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -191,9 +191,10 @@ export default function AdminLayout() {
                 {NAV_ITEMS.map((item) => {
                   const active = item.isActive(pathname);
                   return (
-                    <Pressable
+                    <ScalePressable
                       key={item.href}
                       onPress={() => router.replace(item.href)}
+                      pressedScale={0.98}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       className={`flex-row items-center gap-3 rounded-full px-4 py-3 ${
@@ -212,7 +213,7 @@ export default function AdminLayout() {
                       >
                         {item.label}
                       </Text>
-                    </Pressable>
+                    </ScalePressable>
                   );
                 })}
               </View>
@@ -247,7 +248,9 @@ export default function AdminLayout() {
         {/* Main Content Area */}
         <View className="flex-1 bg-surface-muted">
           {tempPasswordBanner}
-          <Slot />
+          <AnimatedScreenTransition routeKey={pathname}>
+            <Slot />
+          </AnimatedScreenTransition>
         </View>
 
         <ChangePasswordModal
@@ -323,7 +326,9 @@ export default function AdminLayout() {
       <GlassBlurTarget targetRef={portalContentRef} style={{ flex: 1 }}>
         <View className="flex-1">
           {tempPasswordBanner}
-          <Slot />
+          <AnimatedScreenTransition routeKey={pathname}>
+            <Slot />
+          </AnimatedScreenTransition>
         </View>
       </GlassBlurTarget>
 

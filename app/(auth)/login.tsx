@@ -20,6 +20,7 @@ import { BotProtectionField } from '@/components/BotProtectionField';
 import { Button } from '@/components/Button';
 import { DesktopAuthShell } from '@/components/DesktopAuthShell';
 import { GlassModal, useGlassCanvasStyle } from '@/components/GlassSurface';
+import { FadeSlideIn, MOTION_DURATION, ScalePressable } from '@/components/MotionPrimitives';
 import { SettingsButton } from '@/components/SettingsModal';
 import { SocialAuthButtons } from '@/components/SocialAuthButtons';
 import { Banner } from '@/components/StateView';
@@ -265,23 +266,24 @@ export default function LoginScreen() {
     <View className="gap-4 pt-4">
       {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
-      <Pressable
+      <ScalePressable
         onPress={() => void handleSubmit()}
         disabled={!canSubmit}
+        pressedScale={0.97}
+        containerStyle={{ width: '100%' }}
         accessibilityRole="button"
         accessibilityLabel="Sign In"
         accessibilityState={{ disabled: !canSubmit, busy: submitting }}
         className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
           !canSubmit && !submitting ? 'opacity-45' : ''
         }`}
-        style={({ pressed }) => (pressed && canSubmit ? { opacity: 0.9 } : undefined)}
       >
         {submitting ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
         ) : (
           <Text className="text-base font-bold text-white">Sign In</Text>
         )}
-      </Pressable>
+      </ScalePressable>
 
       <View className="flex-row items-center gap-3">
         <View className="h-[1px] flex-1 bg-border" />
@@ -385,7 +387,7 @@ export default function LoginScreen() {
             </View>
 
             {/* Main centered content */}
-            <View className="my-auto gap-7 py-8">
+            <FadeSlideIn duration={MOTION_DURATION.enter} className="my-auto gap-7 py-8">
               {/* Centered Brand Identity */}
               <View className="items-center gap-3">
                 <Image
@@ -409,10 +411,12 @@ export default function LoginScreen() {
 
               {/* Cardless soft-filled banking inputs */}
               {formInputsSection}
-            </View>
+            </FadeSlideIn>
 
             {/* Bottom-anchored CTA */}
-            {ctaSection}
+            <FadeSlideIn delay={70} duration={MOTION_DURATION.enter}>
+              {ctaSection}
+            </FadeSlideIn>
           </View>
         </ScrollView>
       )}

@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
 import { useGlassCanvasStyle } from '@/components/GlassSurface';
+import { FadeSlideIn, MOTION_DURATION, ScalePressable } from '@/components/MotionPrimitives';
 import { SettingsButton } from '@/components/SettingsModal';
 import { Banner } from '@/components/StateView';
 import { useAuth } from '@/contexts/AuthContext';
@@ -165,7 +166,11 @@ export default function ResetPasswordScreen() {
           </View>
 
           {stage === 'verifying' ? (
-            <View className="my-auto items-center gap-4 py-12">
+            <FadeSlideIn
+              key="verifying"
+              duration={MOTION_DURATION.enter}
+              className="my-auto items-center gap-4 py-12"
+            >
               <Image
                 source={logoSource}
                 resizeMode="contain"
@@ -180,9 +185,13 @@ export default function ResetPasswordScreen() {
               <Text className="max-w-xs text-center text-xs leading-5 text-ink-muted">
                 Please wait a moment while we confirm your password recovery request.
               </Text>
-            </View>
+            </FadeSlideIn>
           ) : stage === 'invalid' ? (
-            <View className="my-auto gap-6 py-8">
+            <FadeSlideIn
+              key="invalid"
+              duration={MOTION_DURATION.enter}
+              className="my-auto gap-6 py-8"
+            >
               <View className="items-center gap-3">
                 <View className="h-16 w-16 items-center justify-center rounded-full bg-red-50 dark:bg-red-950/60">
                   <MaterialIcons name="link-off" size={32} color={colors.danger} />
@@ -198,21 +207,26 @@ export default function ResetPasswordScreen() {
 
               {stageError ? <Banner tone="error" message={stageError} /> : null}
 
-              <Pressable
+              <ScalePressable
                 onPress={() => {
                   clearPasswordRecovery();
                   router.replace('/(auth)/login');
                 }}
+                pressedScale={0.97}
+                containerStyle={{ width: '100%' }}
                 accessibilityRole="button"
                 accessibilityLabel="Return to Sign In"
                 className="min-h-[54px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
-                style={({ pressed }) => (pressed ? { opacity: 0.9 } : undefined)}
               >
                 <Text className="text-base font-bold text-white">Request New Reset Link</Text>
-              </Pressable>
-            </View>
+              </ScalePressable>
+            </FadeSlideIn>
           ) : stage === 'success' ? (
-            <View className="my-auto gap-6 py-8">
+            <FadeSlideIn
+              key="success"
+              duration={MOTION_DURATION.enter}
+              className="my-auto gap-6 py-8"
+            >
               <View className="items-center gap-3">
                 <View className="h-16 w-16 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/60">
                   <MaterialIcons name="check-circle" size={34} color={colors.success} />
@@ -224,21 +238,26 @@ export default function ResetPasswordScreen() {
                 </Text>
               </View>
 
-              <Pressable
+              <ScalePressable
                 onPress={() => {
                   clearPasswordRecovery();
                   router.replace('/(auth)/login');
                 }}
+                pressedScale={0.97}
+                containerStyle={{ width: '100%' }}
                 accessibilityRole="button"
                 accessibilityLabel="Continue to Sign In"
                 className="min-h-[54px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
-                style={({ pressed }) => (pressed ? { opacity: 0.9 } : undefined)}
               >
                 <Text className="text-base font-bold text-white">Continue to Sign In</Text>
-              </Pressable>
-            </View>
+              </ScalePressable>
+            </FadeSlideIn>
           ) : (
-            <>
+            <FadeSlideIn
+              key="ready"
+              duration={MOTION_DURATION.enter}
+              className="flex-1 justify-between"
+            >
               <View className="gap-7 pt-6">
                 <View className="items-center gap-3">
                   <Image
@@ -342,25 +361,26 @@ export default function ResetPasswordScreen() {
               </View>
 
               <View className="gap-3 pt-6">
-                <Pressable
+                <ScalePressable
                   onPress={() => void handleUpdatePassword()}
                   disabled={!canSubmit}
+                  pressedScale={0.97}
+                  containerStyle={{ width: '100%' }}
                   accessibilityRole="button"
                   accessibilityLabel="Update Password"
                   accessibilityState={{ disabled: !canSubmit, busy: submitting }}
                   className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
                     !canSubmit && !submitting ? 'opacity-45' : ''
                   }`}
-                  style={({ pressed }) => (pressed && canSubmit ? { opacity: 0.9 } : undefined)}
                 >
                   {submitting ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <Text className="text-base font-bold text-white">Update Password</Text>
                   )}
-                </Pressable>
+                </ScalePressable>
               </View>
-            </>
+            </FadeSlideIn>
           )}
         </View>
       </ScrollView>

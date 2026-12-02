@@ -13,6 +13,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { GlassGroup, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
+import { FadeSlideIn, MOTION_DURATION } from '@/components/MotionPrimitives';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { addDaysToDate, formatFee } from '@/constants/format';
 import { useManagerData } from '@/contexts/ManagerDataContext';
@@ -154,28 +155,31 @@ export default function ManagerAnalyticsScreen() {
         />
       ) : null}
 
-      <GlassSurface
-        intensity="subtle"
-        borderRadius={16}
-        tintColor={isDark ? 'rgba(6, 78, 59, 0.3)' : 'rgba(236, 253, 245, 0.84)'}
-        style={{
-          borderColor: isDark ? 'rgba(52, 211, 153, 0.34)' : 'rgba(167, 243, 208, 0.9)',
-        }}
-      >
-        <View className="flex-row items-center gap-2.5 px-4 py-3">
-          <MaterialIcons name="shield" size={18} color={colors.success} />
-          <Text className="flex-1 text-xs leading-5 text-emerald-900 dark:text-emerald-200">
-            RA 10173 Aggregate Telemetry: All statistics below are computed from de-identified
-            system counts and totals without exposing resident personal data.
-          </Text>
-        </View>
-      </GlassSurface>
+      <FadeSlideIn duration={MOTION_DURATION.enter}>
+        <GlassSurface
+          intensity="subtle"
+          borderRadius={16}
+          tintColor={isDark ? 'rgba(6, 78, 59, 0.3)' : 'rgba(236, 253, 245, 0.84)'}
+          style={{
+            borderColor: isDark ? 'rgba(52, 211, 153, 0.34)' : 'rgba(167, 243, 208, 0.9)',
+          }}
+        >
+          <View className="flex-row items-center gap-2.5 px-4 py-3">
+            <MaterialIcons name="shield" size={18} color={colors.success} />
+            <Text className="flex-1 text-xs leading-5 text-emerald-900 dark:text-emerald-200">
+              RA 10173 Aggregate Telemetry: All statistics below are computed from de-identified
+              system counts and totals without exposing resident personal data.
+            </Text>
+          </View>
+        </GlassSurface>
+      </FadeSlideIn>
 
       {data && derived ? (
         <>
           {/* Headline KPIs */}
           <GlassGroup spacing={12} className="flex-row flex-wrap gap-3">
             <KpiStatTile
+              index={0}
               label="Active Accounts"
               value={data.metrics.totalUsers}
               hint={`${derived.emailConfirmPct}% email verified · ${derived.deletedAccountsCount} deleted retained`}
@@ -183,6 +187,7 @@ export default function ManagerAnalyticsScreen() {
               tone="primary"
             />
             <KpiStatTile
+              index={1}
               label="Active Barangays"
               value={`${data.metrics.activeBarangays}/${data.metrics.totalBarangays}`}
               hint={`${derived.adminReqs.pending} pending onboarding request(s)`}
@@ -190,12 +195,14 @@ export default function ManagerAnalyticsScreen() {
               tone="success"
             />
             <KpiStatTile
+              index={2}
               label="Document Volume"
               value={data.metrics.requestCounts.total}
               hint={`${derived.completionRatePct}% completed · ${derived.rejectionRatePct}% rejected`}
               icon="assignment"
             />
             <KpiStatTile
+              index={3}
               label="Verified Fee Volume"
               value={formatFee(derived.verifiedRevenueTotal)}
               hint={`${derived.paymentStatuses.verified} verified · ${derived.paymentStatuses.submitted} pending check`}

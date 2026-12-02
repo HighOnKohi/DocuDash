@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, Tabs, useSegments } from 'expo-router';
 import { useRef, type ComponentProps, type ComponentRef } from 'react';
-import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/BrandMark';
@@ -10,6 +10,7 @@ import {
   type FloatingPillNavItem,
 } from '@/components/FloatingPillNavBar';
 import { GlassBlurTarget, GlassSurface } from '@/components/GlassSurface';
+import { ScalePressable } from '@/components/MotionPrimitives';
 import { NotificationBellButton } from '@/components/NotificationInboxModal';
 import { SettingsButton } from '@/components/SettingsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
@@ -102,17 +103,18 @@ function ResidentTabBar({ state, descriptors, emitter, navigateToTab }: TabBarPr
 
           <View className="gap-1.5">
             {items.map((item) => (
-              <Pressable
+              <ScalePressable
                 key={item.key}
                 onPress={item.onPress}
                 onLongPress={item.onLongPress}
+                pressedScale={0.98}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: item.active }}
                 accessibilityLabel={item.accessibilityLabel ?? item.label}
                 className={`flex-row items-center gap-3 rounded-full px-4 py-3 ${
                   item.active ? 'bg-primary' : 'bg-transparent'
                 }`}
-                style={({ pressed }) =>
+                pressableStyle={({ pressed }) =>
                   !item.active && pressed
                     ? {
                         backgroundColor: isDark
@@ -134,7 +136,7 @@ function ResidentTabBar({ state, descriptors, emitter, navigateToTab }: TabBarPr
                 >
                   {item.label}
                 </Text>
-              </Pressable>
+              </ScalePressable>
             ))}
           </View>
         </View>
@@ -224,6 +226,7 @@ export default function ResidentTabsLayout() {
       tabBar={isDesktop ? renderResidentTabBar : renderHiddenTabBar}
       screenOptions={{
         headerShown: false,
+        animation: 'fade',
         tabBarPosition: isDesktop ? 'left' : 'bottom',
         sceneStyle: {
           backgroundColor: sceneBackground,

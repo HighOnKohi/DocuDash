@@ -3,6 +3,14 @@ import type { ComponentProps } from 'react';
 import { Text, View } from 'react-native';
 
 import { GlassSurface } from '@/components/GlassSurface';
+import {
+  AnimatedBarColumn,
+  AnimatedProgressFill,
+  FadeSlideIn,
+  getStaggerDelay,
+  MOTION_DURATION,
+  PulseDot,
+} from '@/components/MotionPrimitives';
 import { useTheme } from '@/contexts/ThemeContext';
 
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
@@ -38,14 +46,7 @@ export function LiveStatusPill({
         borderColor: isDark ? 'rgba(52, 211, 153, 0.36)' : 'rgba(167, 243, 208, 0.95)',
       }}
     >
-      <View
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: 9999,
-          backgroundColor: '#10B981',
-        }}
-      />
+      <PulseDot color="#10B981" size={7} />
       <Text className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
         {formattedTime ? `${label} · ${formattedTime}` : `${label} sync on`}
       </Text>
@@ -61,12 +62,14 @@ export function KpiStatTile({
   hint,
   icon,
   tone = 'default',
+  index = 0,
 }: {
   label: string;
   value: string | number;
   hint?: string;
   icon: MaterialIconName;
   tone?: StatTone;
+  index?: number;
 }) {
   const { colors, isDark } = useTheme();
 
@@ -99,27 +102,32 @@ export function KpiStatTile({
   }[tone];
 
   return (
-    <GlassSurface
-      intensity="subtle"
-      borderRadius={16}
-      tintColor={toneStyle.tint}
-      style={{
-        minWidth: 158,
-        flex: 1,
-        ...(toneStyle.borderColor ? { borderColor: toneStyle.borderColor } : null),
-      }}
+    <FadeSlideIn
+      delay={getStaggerDelay(index)}
+      duration={MOTION_DURATION.enter}
+      style={{ minWidth: 158, flex: 1 }}
     >
-      <View className="gap-1 p-4">
-        <View className="flex-row items-center justify-between gap-2">
-          <Text className="flex-1 text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-            {label}
-          </Text>
-          <MaterialIcons name={icon} size={18} color={iconColor} />
+      <GlassSurface
+        intensity="subtle"
+        borderRadius={16}
+        tintColor={toneStyle.tint}
+        style={{
+          width: '100%',
+          ...(toneStyle.borderColor ? { borderColor: toneStyle.borderColor } : null),
+        }}
+      >
+        <View className="gap-1 p-4">
+          <View className="flex-row items-center justify-between gap-2">
+            <Text className="flex-1 text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+              {label}
+            </Text>
+            <MaterialIcons name={icon} size={18} color={iconColor} />
+          </View>
+          <Text className="mt-0.5 text-2xl font-extrabold text-ink">{value}</Text>
+          {hint ? <Text className="text-xs text-ink-muted">{hint}</Text> : null}
         </View>
-        <Text className="mt-0.5 text-2xl font-extrabold text-ink">{value}</Text>
-        {hint ? <Text className="text-xs text-ink-muted">{hint}</Text> : null}
-      </View>
-    </GlassSurface>
+      </GlassSurface>
+    </FadeSlideIn>
   );
 }
 
@@ -186,15 +194,12 @@ export function HorizontalBarList({
                 ) : null}
               </Text>
             </View>
-            <View className="h-2 overflow-hidden rounded-full bg-border">
-              <View
-                className="h-full rounded-full"
-                style={{
-                  width: `${Math.min(Math.max(barWidthPct, item.value > 0 ? 3 : 0), 100)}%`,
-                  backgroundColor: item.color ?? colors.primary,
-                }}
-              />
-            </View>
+            <AnimatedProgressFill
+              percent={Math.min(Math.max(barWidthPct, item.value > 0 ? 3 : 0), 100)}
+              color={item.color ?? colors.primary}
+              height={8}
+              mode="timing"
+            />
           </View>
         );
       })}
@@ -301,14 +306,11 @@ export function DailyBarChart({
                       {bucket.primary}
                     </Text>
                   ) : null}
-                  <View
-                    style={{
-                      width: '100%',
-                      maxWidth: secondaryLabel ? 12 : 20,
-                      height: pHeight,
-                      borderRadius: 4,
-                      backgroundColor: bucket.primary > 0 ? pColor : colors.border,
-                    }}
+                  <AnimatedBarColumn
+                    height={pHeight}
+                    maxWidth={secondaryLabel ? 12 : 20}
+                    color={bucket.primary > 0 ? pColor : colors.border}
+                    delay={Math.min(idx, 12) * 18}
                   />
                 </View>
 
@@ -319,14 +321,11 @@ export function DailyBarChart({
                         {bucket.secondary}
                       </Text>
                     ) : null}
-                    <View
-                      style={{
-                        width: '100%',
-                        maxWidth: 12,
-                        height: sHeight,
-                        borderRadius: 4,
-                        backgroundColor: (bucket.secondary ?? 0) > 0 ? sColor : colors.border,
-                      }}
+                    <AnimatedBarColumn
+                      height={sHeight}
+                      maxWidth={12}
+                      color={(bucket.secondary ?? 0) > 0 ? sColor : colors.border}
+                      delay={Math.min(idx, 12) * 18 + 30}
                     />
                   </View>
                 ) : null}

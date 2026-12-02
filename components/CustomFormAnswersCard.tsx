@@ -46,9 +46,17 @@ export function CustomFormAnswersCard({
             <View className="gap-3">
               {sub.answers.map((answer) => (
                 <View key={answer.fieldId} className="gap-0.5">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                    {answer.label}
-                  </Text>
+                  <View className="flex-row flex-wrap items-center gap-1.5">
+                    <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+                      {answer.label}
+                    </Text>
+                    {answer.type === 'resident_info' ? (
+                      <View className="flex-row items-center gap-0.5 rounded-full border border-primary-200 bg-primary-50 px-1.5 py-0.5">
+                        <MaterialIcons name="person" size={10} color={colors.primary} />
+                        <Text className="text-[10px] font-bold text-primary">Profile</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <Text className="text-sm font-medium leading-5 text-ink">
                     {formatCustomFormAnswerValue(answer)}
                   </Text>

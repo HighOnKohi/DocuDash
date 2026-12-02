@@ -47,8 +47,20 @@ export type CustomFormStepPosition =
   | 'after_requirements'
   | 'before_review';
 
+/** Resident profile attributes that a barangay custom form can automatically fetch. */
+export type ResidentProfileFieldKey =
+  | 'full_name'
+  | 'contact_number'
+  | 'email'
+  | 'address'
+  | 'barangay_name'
+  | 'city_municipality'
+  | 'province'
+  | 'region';
+
 /** Supported elderly-friendly form field types inside a barangay custom form. */
 export type CustomFormFieldType =
+  | 'resident_info'
   | 'short_text'
   | 'long_text'
   | 'number'
@@ -69,6 +81,10 @@ export interface CustomFormField {
   placeholder?: string;
   required: boolean;
   options?: string[];
+  /** When set, automatically fetches this attribute from the signed-in resident's profile. */
+  autoFillSource?: ResidentProfileFieldKey | null;
+  /** When true, displays the fetched resident info as read-only (auto-unlocks if missing on profile). */
+  autoFillReadOnly?: boolean;
 }
 
 /** Single submitted answer stored inside `requests.custom_form_responses`. */

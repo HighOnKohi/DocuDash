@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
 import { useGlassCanvasStyle } from '@/components/GlassSurface';
+import { FadeSlideIn, MOTION_DURATION, ScalePressable } from '@/components/MotionPrimitives';
 import {
   PhilippineBarangayPicker,
   type SelectedBarangayLocation,
@@ -167,7 +168,11 @@ export default function BarangayAdminRequestScreen() {
           </View>
 
           {submittedResult ? (
-            <View className="my-auto gap-5 py-6">
+            <FadeSlideIn
+              key="submitted"
+              duration={MOTION_DURATION.enter}
+              className="my-auto gap-5 py-6"
+            >
               <View className="items-center gap-3">
                 <View className="h-16 w-16 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/60">
                   <MaterialIcons name="mark-email-read" size={32} color={colors.success} />
@@ -190,16 +195,18 @@ export default function BarangayAdminRequestScreen() {
                 message="Our team verifies barangay official requests and replies to your email once your Barangay Admin access is provisioned."
               />
 
-              <Pressable
+              <ScalePressable
                 onPress={() => router.replace('/(auth)/login')}
+                pressedScale={0.97}
+                containerStyle={{ width: '100%' }}
                 accessibilityRole="button"
                 className="min-h-[54px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
               >
                 <Text className="text-base font-bold text-white">Return to Sign In</Text>
-              </Pressable>
-            </View>
+              </ScalePressable>
+            </FadeSlideIn>
           ) : (
-            <>
+            <FadeSlideIn key="form" duration={MOTION_DURATION.enter} className="gap-6">
               <View className="items-center gap-2.5 pt-2">
                 <Image
                   source={logoSource}
@@ -393,23 +400,24 @@ export default function BarangayAdminRequestScreen() {
 
               {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
-              <Pressable
+              <ScalePressable
                 onPress={() => void handleSubmit()}
                 disabled={submitting}
+                pressedScale={0.97}
+                containerStyle={{ width: '100%' }}
                 accessibilityRole="button"
                 accessibilityLabel="Submit Barangay Admin Request"
                 className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
                   submitting ? 'opacity-70' : ''
                 }`}
-                style={({ pressed }) => (pressed && !submitting ? { opacity: 0.9 } : undefined)}
               >
                 {submitting ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
                   <Text className="text-base font-bold text-white">Send Admin Request</Text>
                 )}
-              </Pressable>
-            </>
+              </ScalePressable>
+            </FadeSlideIn>
           )}
         </View>
       </ScrollView>

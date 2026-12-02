@@ -1,5 +1,6 @@
 import { validatePhilippinePhoneNumber } from '@/constants/phone';
 import type {
+  Barangay,
   BarangayCustomForm,
   CustomFormField,
   CustomFormFieldAnswer,
@@ -8,6 +9,8 @@ import type {
   CustomFormStepPosition,
   CustomFormSubmission,
   EffectiveDocumentType,
+  Profile,
+  ResidentProfileFieldKey,
 } from '@/types/database';
 
 import { appendAuditLog } from './auditService';
@@ -45,12 +48,122 @@ export interface MatchedCustomForms {
   beforeSubmitInlineForms: BarangayCustomForm[];
 }
 
+export type ResidentAutoFillValues = Record<ResidentProfileFieldKey, string>;
+
+export interface ResidentProfileFieldMeta {
+  key: ResidentProfileFieldKey;
+  label: string;
+  shortLabel: string;
+  description: string;
+  icon:
+    | 'person'
+    | 'phone'
+    | 'email'
+    | 'home'
+    | 'location-city'
+    | 'map'
+    | 'public';
+  sampleValue: string;
+  multiline?: boolean;
+  isPhone?: boolean;
+}
+
+export const RESIDENT_PROFILE_FIELDS: readonly ResidentProfileFieldMeta[] = [
+  {
+    key: 'full_name',
+    label: 'Resident Full Name',
+    shortLabel: 'Full Name',
+    description: 'Fetches the signed-in resident’s registered full name',
+    icon: 'person',
+    sampleValue: 'Juan Dela Cruz',
+  },
+  {
+    key: 'contact_number',
+    label: 'Resident Contact Number',
+    shortLabel: 'Contact Number',
+    description: 'Fetches the resident’s registered mobile number',
+    icon: 'phone',
+    sampleValue: '09178246109',
+    isPhone: true,
+  },
+  {
+    key: 'email',
+    label: 'Resident Email Address',
+    shortLabel: 'Email Address',
+    description: 'Fetches the resident’s registered account email',
+    icon: 'email',
+    sampleValue: 'juan.delacruz@example.com',
+  },
+  {
+    key: 'address',
+    label: 'Complete Residential Address',
+    shortLabel: 'Complete Address',
+    description: 'Fetches the resident’s house/street and barangay address',
+    icon: 'home',
+    sampleValue: '123 Mabini St., Purok 2',
+    multiline: true,
+  },
+  {
+    key: 'barangay_name',
+    label: 'Barangay',
+    shortLabel: 'Barangay',
+    description: 'Fetches the resident’s registered Barangay name',
+    icon: 'location-city',
+    sampleValue: 'Barangay San Isidro',
+  },
+  {
+    key: 'city_municipality',
+    label: 'City / Municipality',
+    shortLabel: 'City / Municipality',
+    description: 'Fetches the resident’s registered City or Municipality',
+    icon: 'location-city',
+    sampleValue: 'Quezon City',
+  },
+  {
+    key: 'province',
+    label: 'Province',
+    shortLabel: 'Province',
+    description: 'Fetches the resident’s registered Province',
+    icon: 'map',
+    sampleValue: 'Metro Manila',
+  },
+  {
+    key: 'region',
+    label: 'Region',
+    shortLabel: 'Region',
+    description: 'Fetches the resident’s registered Philippine Region',
+    icon: 'public',
+    sampleValue: 'National Capital Region (NCR)',
+  },
+] as const;
+
+const VALID_RESIDENT_PROFILE_KEYS = new Set<string>(
+  RESIDENT_PROFILE_FIELDS.map((item) => item.key)
+);
+
+export function getResidentProfileFieldMeta(
+  key: ResidentProfileFieldKey | null | undefined
+): ResidentProfileFieldMeta | null {
+  if (!key) return null;
+  return RESIDENT_PROFILE_FIELDS.find((item) => item.key === key) ?? null;
+}
+
+export function isAutoFillCompatibleFieldType(type: CustomFormFieldType): boolean {
+  return (
+    type === 'resident_info' ||
+    type === 'short_text' ||
+    type === 'long_text' ||
+    type === 'phone'
+  );
+}
+
 export interface CustomFormElementMeta {
   type: CustomFormFieldType;
   label: string;
   shortLabel: string;
   description: string;
   icon:
+    | 'person'
     | 'short-text'
     | 'notes'
     | 'pin'
@@ -66,6 +179,14 @@ export interface CustomFormElementMeta {
 }
 
 export const CUSTOM_FORM_ELEMENT_PALETTE: readonly CustomFormElementMeta[] = [
+  {
+    type: 'resident_info',
+    label: 'Resident Info (Auto-Fill)',
+    shortLabel: 'Resident Info',
+    description: 'Auto-fetches resident name, phone, email, or address from their profile',
+    icon: 'person',
+    hasOptions: false,
+  },
   {
     type: 'short_text',
     label: 'Short Answer',
@@ -270,6 +391,51 @@ export const CUSTOM_FORM_TEMPLATES: readonly CustomFormStarterTemplate[] = [
       },
     ],
   },
+  {
+    key: 'resident_profile_declaration',
+    name: 'Resident Profile & Declaration',
+    summary:
+      'Automatically fetches the resident’s name, phone, and address from their profile, plus a quick confirmation.',
+    placementMode: 'via_requirement',
+    fields: [
+      {
+        type: 'section_header',
+        label: 'Applicant Information (Auto-Filled)',
+        helpText:
+          'Your details below are loaded automatically from your DocuDash resident profile. Please double-check them.',
+        required: false,
+      },
+      {
+        type: 'resident_info',
+        label: 'Resident Full Name',
+        helpText: 'Automatically fetched from your resident profile.',
+        autoFillSource: 'full_name',
+        autoFillReadOnly: true,
+        required: true,
+      },
+      {
+        type: 'resident_info',
+        label: 'Resident Contact Number',
+        helpText: 'Automatically fetched from your resident profile.',
+        autoFillSource: 'contact_number',
+        autoFillReadOnly: false,
+        required: true,
+      },
+      {
+        type: 'resident_info',
+        label: 'Complete Residential Address',
+        helpText: 'Automatically fetched from your resident profile.',
+        autoFillSource: 'address',
+        autoFillReadOnly: false,
+        required: true,
+      },
+      {
+        type: 'yes_no',
+        label: 'I confirm that my resident information above is true and up to date.',
+        required: true,
+      },
+    ],
+  },
 ];
 
 let fieldSequence = 0;
@@ -288,10 +454,44 @@ export function getElementMeta(type: CustomFormFieldType): CustomFormElementMeta
   );
 }
 
+/** Creates an auto-filled Resident Profile Info field for the specified attribute. */
+export function createResidentInfoField(
+  source: ResidentProfileFieldKey = 'full_name',
+  readOnly = true
+): CustomFormField {
+  const meta = getResidentProfileFieldMeta(source) ?? RESIDENT_PROFILE_FIELDS[0]!;
+  return {
+    id: generateCustomFieldId(),
+    type: 'resident_info',
+    label: meta.label,
+    helpText: readOnly
+      ? 'Automatically fetched from your DocuDash resident profile.'
+      : 'Pre-filled from your resident profile. You may update this if needed.',
+    placeholder: meta.sampleValue,
+    required: true,
+    autoFillSource: meta.key,
+    autoFillReadOnly: readOnly,
+  };
+}
+
+/** Creates a 3-field quick bundle (Full Name, Contact Number, Complete Address). */
+export function createBasicResidentInfoBundle(readOnly = true): CustomFormField[] {
+  return [
+    createResidentInfoField('full_name', readOnly),
+    createResidentInfoField('contact_number', readOnly),
+    createResidentInfoField('address', readOnly),
+  ];
+}
+
 /** Creates a friendly pre-filled form element ready to customize on the canvas. */
-export function createDefaultField(type: CustomFormFieldType): CustomFormField {
+export function createDefaultField(
+  type: CustomFormFieldType,
+  autoFillSource?: ResidentProfileFieldKey
+): CustomFormField {
   const id = generateCustomFieldId();
   switch (type) {
+    case 'resident_info':
+      return createResidentInfoField(autoFillSource ?? 'full_name', true);
     case 'short_text':
       return {
         id,
@@ -420,6 +620,19 @@ function normalizeFields(raw: unknown): CustomFormField[] {
           : [])
       : undefined;
 
+    const rawAutoFill =
+      typeof rec.autoFillSource === 'string' && VALID_RESIDENT_PROFILE_KEYS.has(rec.autoFillSource)
+        ? (rec.autoFillSource as ResidentProfileFieldKey)
+        : null;
+    const effectiveAutoFill: ResidentProfileFieldKey | null =
+      type === 'resident_info'
+        ? (rawAutoFill ?? 'full_name')
+        : isAutoFillCompatibleFieldType(type)
+          ? rawAutoFill
+          : null;
+    const autoFillReadOnly =
+      effectiveAutoFill !== null ? Boolean(rec.autoFillReadOnly) : undefined;
+
     out.push({
       id,
       type,
@@ -429,6 +642,12 @@ function normalizeFields(raw: unknown): CustomFormField[] {
         typeof rec.placeholder === 'string' ? rec.placeholder.trim().slice(0, 140) : '',
       required: meta.isDisplayOnly ? false : Boolean(rec.required),
       ...(meta.hasOptions ? { options: options && options.length > 0 ? options : ['Option 1'] } : {}),
+      ...(effectiveAutoFill !== null
+        ? {
+            autoFillSource: effectiveAutoFill,
+            autoFillReadOnly: Boolean(autoFillReadOnly),
+          }
+        : {}),
     });
   }
   return out;
@@ -783,14 +1002,84 @@ export function getMatchingCustomFormsForDocument(
   };
 }
 
+/** Resolves the signed-in resident's live profile values for auto-filled custom form fields. */
+export function resolveResidentAutoFillValues(
+  profile: Profile | null | undefined,
+  email?: string | null,
+  barangay?: Partial<Pick<Barangay, 'name' | 'city_municipality' | 'province' | 'region'>> | null
+): ResidentAutoFillValues {
+  return {
+    full_name: profile?.full_name?.trim() ?? '',
+    contact_number: profile?.contact_number?.trim() ?? '',
+    email: email?.trim() ?? '',
+    address: profile?.address?.trim() ?? '',
+    barangay_name: profile?.barangay_name?.trim() || barangay?.name?.trim() || '',
+    city_municipality:
+      profile?.city_municipality?.trim() || barangay?.city_municipality?.trim() || '',
+    province: profile?.province?.trim() || barangay?.province?.trim() || '',
+    region: profile?.region?.trim() || barangay?.region?.trim() || '',
+  };
+}
+
+/** Builds realistic sample resident values for the Barangay Admin Form Builder Live Preview. */
+export function buildPreviewResidentAutoFillValues(
+  barangay?: {
+    name?: string | null;
+    cityMunicipality?: string | null;
+    province?: string | null;
+    region?: string | null;
+  } | null
+): ResidentAutoFillValues {
+  const barangayName = barangay?.name?.trim() || 'Barangay San Isidro';
+  const city = barangay?.cityMunicipality?.trim() || 'Quezon City';
+  const province = barangay?.province?.trim() || 'Metro Manila';
+  const region = barangay?.region?.trim() || 'National Capital Region (NCR)';
+  return {
+    full_name: 'Juan Dela Cruz',
+    contact_number: '09178246109',
+    email: 'juan.delacruz@example.com',
+    address: `123 Mabini St., ${barangayName}, ${city}`,
+    barangay_name: barangayName,
+    city_municipality: city,
+    province,
+    region,
+  };
+}
+
+/**
+ * Purely derives the effective answers map by combining user edits with fetched
+ * resident profile values (locked fields always stay synced when a value is on file).
+ */
+export function getEffectiveCustomFormAnswers(
+  fields: readonly CustomFormField[],
+  rawAnswers: CustomFormAnswersMap,
+  residentValues?: ResidentAutoFillValues | null
+): CustomFormAnswersMap {
+  if (!residentValues) return rawAnswers;
+  const merged: CustomFormAnswersMap = { ...rawAnswers };
+  for (const field of fields) {
+    if (!field.autoFillSource) continue;
+    const fetched = residentValues[field.autoFillSource] ?? '';
+    if (field.autoFillReadOnly && fetched.length > 0) {
+      merged[field.id] = fetched;
+    } else if (merged[field.id] === undefined && fetched.length > 0) {
+      merged[field.id] = fetched;
+    }
+  }
+  return merged;
+}
+
 /** Validates resident answers for a single custom form and returns a plain-language error or null. */
 export function validateCustomFormAnswers(
   form: BarangayCustomForm,
-  answers: CustomFormAnswersMap
+  answers: CustomFormAnswersMap,
+  residentValues?: ResidentAutoFillValues | null
 ): string | null {
+  const effectiveAnswers = getEffectiveCustomFormAnswers(form.fields, answers, residentValues);
+
   for (const field of form.fields) {
     if (field.type === 'section_header') continue;
-    const raw = answers[field.id];
+    const raw = effectiveAnswers[field.id];
 
     if (field.type === 'yes_no') {
       if (field.required && typeof raw !== 'boolean') {
@@ -812,7 +1101,10 @@ export function validateCustomFormAnswers(
       return `Please complete "${field.label}" before continuing.`;
     }
 
-    if (str.length > 0 && field.type === 'phone') {
+    const isPhoneField =
+      field.type === 'phone' ||
+      (field.type === 'resident_info' && field.autoFillSource === 'contact_number');
+    if (str.length > 0 && isPhoneField) {
       const check = validatePhilippinePhoneNumber(str);
       if (!check.ok) {
         return `"${field.label}": ${check.error}`;
@@ -838,12 +1130,14 @@ export function validateCustomFormAnswers(
 /** Builds an immutable snapshot object to save on `requests.custom_form_responses`. */
 export function buildCustomFormSubmission(
   form: BarangayCustomForm,
-  answers: CustomFormAnswersMap
+  answers: CustomFormAnswersMap,
+  residentValues?: ResidentAutoFillValues | null
 ): CustomFormSubmission {
+  const effectiveAnswers = getEffectiveCustomFormAnswers(form.fields, answers, residentValues);
   const fieldAnswers: CustomFormFieldAnswer[] = [];
   for (const field of form.fields) {
     if (field.type === 'section_header') continue;
-    const raw = answers[field.id];
+    const raw = effectiveAnswers[field.id];
     let normalizedValue: string | string[] | boolean | null = null;
     if (field.type === 'yes_no') {
       normalizedValue = typeof raw === 'boolean' ? raw : null;

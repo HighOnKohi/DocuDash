@@ -23,6 +23,7 @@ import {
   GlassSurface,
   useGlassCanvasStyle,
 } from '@/components/GlassSurface';
+import { FadeSlideIn, StepTransitionView } from '@/components/MotionPrimitives';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StepProgressBar, type StepProgressItem } from '@/components/StepProgressBar';
 import { formatCustomFormPlacementLabel } from '@/constants/format';
@@ -36,6 +37,7 @@ import {
   unlinkCustomFormFromRequirements,
 } from '@/services/barangayCatalogService';
 import {
+  buildPreviewResidentAutoFillValues,
   CUSTOM_FORM_TEMPLATES,
   deleteBarangayCustomForm,
   generateCustomFieldId,
@@ -152,6 +154,17 @@ export default function AdminCustomFormsScreen() {
   const barangayId = profile?.barangay_id ?? null;
   const barangayLabel = profile?.barangay_name ?? 'Your Barangay';
 
+  const previewResidentInfo = useMemo(
+    () =>
+      buildPreviewResidentAutoFillValues({
+        name: profile?.barangay_name,
+        cityMunicipality: profile?.city_municipality,
+        province: profile?.province,
+        region: profile?.region,
+      }),
+    [profile?.barangay_name, profile?.city_municipality, profile?.province, profile?.region]
+  );
+
   const [forms, setForms] = useState<BarangayCustomForm[]>([]);
   const [documents, setDocuments] = useState<EffectiveDocumentType[]>([]);
   const [migrationPending, setMigrationPending] = useState(false);
@@ -166,6 +179,7 @@ export default function AdminCustomFormsScreen() {
   // Builder state
   const [editorOpen, setEditorOpen] = useState(false);
   const [builderStep, setBuilderStep] = useState(0);
+  const [builderDirection, setBuilderDirection] = useState<'forward' | 'backward' | 'none'>('none');
   const [highestStep, setHighestStep] = useState(0);
   const [editingFormId, setEditingFormId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
@@ -466,6 +480,7 @@ export default function AdminCustomFormsScreen() {
       }
     }
     setBuilderError(null);
+    setBuilderDirection(clamped > builderStep ? 'forward' : clamped < builderStep ? 'backward' : 'none');
     setBuilderStep(clamped);
     setHighestStep((prev) => Math.max(prev, clamped));
     scrollTop();
@@ -638,10 +653,15 @@ export default function AdminCustomFormsScreen() {
                 onStepPress={(idx) => goToBuilderStep(idx)}
               />
 
+              <StepTransitionView
+                stepKey={BUILDER_STEPS[builderStep]?.key ?? String(builderStep)}
+                direction={builderDirection}
+              >
               {/* STEP 0: Name & Placement */}
               {builderStep === 0 ? (
                 <View className="gap-5">
                   <Card
+                    animated={false}
                     title="Step 1: Name Your Form"
                     subtitle="Use simple, clear words so even senior residents immediately understand what this form is for."
                   >
@@ -702,6 +722,7 @@ export default function AdminCustomFormsScreen() {
                   </Card>
 
                   <Card
+                    animated={false}
                     title="Where Should This Form Appear?"
                     subtitle="Choose how this form connects to your barangay's resident document request flow."
                   >
@@ -842,6 +863,7 @@ export default function AdminCustomFormsScreen() {
 
                   {/* Target Document Selection / Requirement Assignment */}
                   <Card
+                    animated={false}
                     title={
                       draftPlacement === 'via_requirement'
                         ? 'Assign as Requirement for Documents'
@@ -970,6 +992,7 @@ export default function AdminCustomFormsScreen() {
               {builderStep === 2 ? (
                 <View className="gap-5">
                   <Card
+                    animated={false}
                     title="Live Resident Preview"
                     subtitle="Try tapping and typing below — this is the exact layout your residents will see."
                   >
@@ -991,11 +1014,14 @@ export default function AdminCustomFormsScreen() {
                         onChangeAnswer={(fieldId, val) =>
                           setPreviewAnswers((prev) => ({ ...prev, [fieldId]: val }))
                         }
+                        residentInfo={previewResidentInfo}
+                        isPreview
                       />
                     </View>
                   </Card>
 
                   <Card
+                    animated={false}
                     title="Publish Summary"
                     subtitle="Confirm where and for whom this custom form will appear."
                   >
@@ -1032,6 +1058,17 @@ export default function AdminCustomFormsScreen() {
                           {draftFields.filter((f) => f.type !== 'section_header').length} question(s)
                         </Text>
                       </View>
+                      {draftFields.some((f) => Boolean(f.autoFillSource)) ? (
+                        <View className="flex-row justify-between gap-2">
+                          <Text className="text-sm text-ink-muted">Auto-Fetched Resident Info</Text>
+                          <Text className="text-sm font-bold text-primary">
+                            {draftFields.filter((f) => Boolean(f.autoFillSource)).length} profile{' '}
+                            {draftFields.filter((f) => Boolean(f.autoFillSource)).length === 1
+                              ? 'field'
+                              : 'fields'}
+                          </Text>
+                        </View>
+                      ) : null}
                       <View className="flex-row justify-between gap-2">
                         <Text className="text-sm text-ink-muted">Status</Text>
                         <Text className="text-sm font-bold text-ink">
@@ -1042,9 +1079,11 @@ export default function AdminCustomFormsScreen() {
                   </Card>
                 </View>
               ) : null}
+              </StepTransitionView>
 
               {/* Paginated Builder Footer */}
-              <GlassSurface intensity="regular" borderRadius={20}>
+              <FadeSlideIn delay={60}>
+                <GlassSurface intensity="regular" borderRadius={20}>
                 <View className="gap-3.5 p-4">
                   {builderError ? <Banner tone="error" message={builderError} /> : null}
 
@@ -1094,7 +1133,8 @@ export default function AdminCustomFormsScreen() {
                     </View>
                   </View>
                 </View>
-              </GlassSurface>
+                </GlassSurface>
+              </FadeSlideIn>
             </>
           ) : (
             <>
@@ -1216,6 +1256,9 @@ export default function AdminCustomFormsScreen() {
                           const questionCount = form.fields.filter(
                             (f) => f.type !== 'section_header'
                           ).length;
+                          const autoFetchCount = form.fields.filter((f) =>
+                            Boolean(f.autoFillSource)
+                          ).length;
                           const linkedIds = linkedDocIdsByFormId.get(form.id) ?? [];
                           const targetLabels =
                             form.placement_mode === 'via_requirement'
@@ -1308,6 +1351,19 @@ export default function AdminCustomFormsScreen() {
                                     {questionCount === 1 ? 'question' : 'questions'}
                                   </Text>
                                 </View>
+
+                                {autoFetchCount > 0 ? (
+                                  <View className="flex-row items-center gap-1 rounded-full border border-primary-200 bg-primary-50 px-2.5 py-1">
+                                    <MaterialIcons
+                                      name="person"
+                                      size={14}
+                                      color={colors.primary}
+                                    />
+                                    <Text className="text-xs font-bold text-primary">
+                                      {autoFetchCount} auto-filled from profile
+                                    </Text>
+                                  </View>
+                                ) : null}
 
                                 {targetLabels.map((label, idx) => (
                                   <View

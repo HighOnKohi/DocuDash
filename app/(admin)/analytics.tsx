@@ -404,6 +404,7 @@ export default function AdminAnalyticsScreen() {
             {/* Headline KPIs */}
             <GlassGroup spacing={12} className="flex-row flex-wrap gap-3">
               <KpiStatTile
+                index={0}
                 label="Total Requests"
                 value={stats.totalRequests}
                 hint={`${stats.activeQueueCount} currently active in queue`}
@@ -411,6 +412,7 @@ export default function AdminAnalyticsScreen() {
                 tone="primary"
               />
               <KpiStatTile
+                index={1}
                 label="Completion Rate"
                 value={`${stats.completionRatePct}%`}
                 hint={`${stats.statusCounts.completed} released · ${stats.statusCounts.rejected} rejected`}
@@ -418,12 +420,14 @@ export default function AdminAnalyticsScreen() {
                 tone="success"
               />
               <KpiStatTile
+                index={2}
                 label="Avg Turnaround"
                 value={formatTurnaround(stats.avgTurnaroundHours)}
                 hint="Submission to counter release"
                 icon="timer"
               />
               <KpiStatTile
+                index={3}
                 label="Verified Revenue"
                 value={formatFee(stats.verifiedRevenue)}
                 hint={`${stats.verifiedPaymentsCount} verified payment(s)`}
@@ -431,6 +435,7 @@ export default function AdminAnalyticsScreen() {
                 tone="primary"
               />
               <KpiStatTile
+                index={4}
                 label="Active Queue"
                 value={stats.activeQueueCount}
                 hint={`${stats.statusCounts.pending} pending · ${stats.statusCounts.ready} ready`}
@@ -438,6 +443,7 @@ export default function AdminAnalyticsScreen() {
                 tone={stats.activeQueueCount >= 20 ? 'warning' : 'default'}
               />
               <KpiStatTile
+                index={5}
                 label="Retained Archives"
                 value={deletedRecords.length}
                 hint={`${stats.deletedAccountRequests} request(s) from deleted accounts`}

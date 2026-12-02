@@ -26,7 +26,12 @@ import {
   GoogleWebSignInButton,
   isWebGoogleGisConfigured,
 } from '@/components/GoogleWebSignInButton';
-import { FadeSlideIn, ScalePressable } from '@/components/MotionPrimitives';
+import {
+  FadeSlideIn,
+  getStaggerDelay,
+  MOTION_DURATION,
+  ScalePressable,
+} from '@/components/MotionPrimitives';
 import { PrivacyPolicyModal } from '@/components/PrivacyPolicyModal';
 import { SettingsButton } from '@/components/SettingsModal';
 import { SocialAuthButtons } from '@/components/SocialAuthButtons';
@@ -270,7 +275,11 @@ export default function WelcomeScreen() {
 
             {/* Centered hero */}
             <View className="my-auto items-center gap-6 py-8">
-              <FadeSlideIn delay={40} duration={340} className="items-center gap-6">
+              <FadeSlideIn
+                delay={getStaggerDelay(0)}
+                duration={MOTION_DURATION.enter}
+                className="items-center gap-6"
+              >
                 <Image
                   source={logoSource}
                   resizeMode="contain"
@@ -289,7 +298,7 @@ export default function WelcomeScreen() {
                 </View>
               </FadeSlideIn>
 
-              <FadeSlideIn delay={120} duration={320}>
+              <FadeSlideIn delay={getStaggerDelay(2)} duration={MOTION_DURATION.enter}>
                 <GlassGroup
                   spacing={10}
                   className="flex-row flex-wrap items-center justify-center gap-2"
@@ -319,7 +328,7 @@ export default function WelcomeScreen() {
             </View>
 
             {/* Bottom-anchored CTA zone */}
-            <FadeSlideIn delay={180} duration={340}>
+            <FadeSlideIn delay={getStaggerDelay(4)} duration={MOTION_DURATION.enter}>
               {ctaZone}
             </FadeSlideIn>
           </View>

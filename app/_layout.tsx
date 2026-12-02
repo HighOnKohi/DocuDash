@@ -16,6 +16,7 @@ import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 import { BrandMark } from '@/components/BrandMark';
 import { GlassBlurProvider } from '@/components/GlassSurface';
 import { InAppNotificationBanner } from '@/components/InAppNotificationBanner';
+import { FadeSlideIn, MOTION_DURATION } from '@/components/MotionPrimitives';
 import { PermissionsPromptModal } from '@/components/PermissionsPromptModal';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { NotificationProvider } from '@/contexts/NotificationContext';
@@ -137,12 +138,14 @@ function RootNavigator() {
   if (isLoading) {
     return (
       <View
-        className="flex-1 items-center justify-center gap-5 px-6"
+        className="flex-1 items-center justify-center px-6"
         style={{ backgroundColor: sceneBackground }}
       >
-        <BrandMark />
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text className="text-sm text-ink-muted">Checking your session...</Text>
+        <FadeSlideIn direction="none" className="items-center gap-5">
+          <BrandMark />
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text className="text-sm text-ink-muted">Checking your session...</Text>
+        </FadeSlideIn>
       </View>
     );
   }
@@ -166,6 +169,7 @@ function RootNavigator() {
       screenOptions={{
         headerShown: false,
         animation: 'fade_from_bottom',
+        animationDuration: MOTION_DURATION.normal,
         contentStyle: { backgroundColor: sceneBackground },
       }}
     >

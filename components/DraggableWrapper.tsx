@@ -3,14 +3,19 @@ import { useMemo, useState } from 'react';
 import { PanResponder, Text, View } from 'react-native';
 
 import { useTheme } from '@/contexts/ThemeContext';
-import type { CustomFormFieldType } from '@/types/database';
+import type { CustomFormFieldType, ResidentProfileFieldKey } from '@/types/database';
 
 export type BuilderDragPayload =
-  | { source: 'palette'; fieldType: CustomFormFieldType }
+  | {
+      source: 'palette';
+      fieldType: CustomFormFieldType;
+      autoFillSource?: ResidentProfileFieldKey;
+    }
   | { source: 'canvas'; fromIndex: number };
 
 export interface DraggablePaletteItemProps {
   fieldType: CustomFormFieldType;
+  autoFillSource?: ResidentProfileFieldKey;
   disabled?: boolean;
   onDragStart: (payload: BuilderDragPayload) => void;
   onDragEnd: () => void;

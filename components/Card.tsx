@@ -1,6 +1,8 @@
 import type { PropsWithChildren, ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
+import { FadeSlideIn, MOTION_DURATION } from '@/components/MotionPrimitives';
+
 import { GlassSurface, type GlassIntensity } from './GlassSurface';
 
 export interface CardProps extends PropsWithChildren {
@@ -9,6 +11,8 @@ export interface CardProps extends PropsWithChildren {
   rightSlot?: ReactNode;
   glass?: boolean;
   glassIntensity?: GlassIntensity;
+  animated?: boolean;
+  delay?: number;
   className?: string;
 }
 
@@ -18,6 +22,8 @@ export function Card({
   rightSlot,
   glass = true,
   glassIntensity = 'regular',
+  animated = true,
+  delay = 0,
   className = '',
   children,
 }: CardProps) {
@@ -36,15 +42,21 @@ export function Card({
     </>
   );
 
-  if (glass) {
-    return (
-      <GlassSurface intensity={glassIntensity} borderRadius={20}>
-        <View className={`p-5 ${className}`}>{inner}</View>
-      </GlassSurface>
-    );
+  const surface = glass ? (
+    <GlassSurface intensity={glassIntensity} borderRadius={20}>
+      <View className={`p-5 ${className}`}>{inner}</View>
+    </GlassSurface>
+  ) : (
+    <View className={`rounded-2xl border border-border bg-surface p-5 ${className}`}>{inner}</View>
+  );
+
+  if (!animated) {
+    return surface;
   }
 
   return (
-    <View className={`rounded-2xl border border-border bg-surface p-5 ${className}`}>{inner}</View>
+    <FadeSlideIn delay={delay} duration={MOTION_DURATION.enter} direction="up">
+      {surface}
+    </FadeSlideIn>
   );
 }

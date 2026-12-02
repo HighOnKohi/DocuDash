@@ -6,9 +6,12 @@ import { SelectField } from '@/components/SelectField';
 import { TextField } from '@/components/TextField';
 import { sanitizePhoneInput } from '@/constants/phone';
 import { useTheme } from '@/contexts/ThemeContext';
-import type {
-  CustomFormAnswersMap,
-  CustomFormAnswerValue,
+import {
+  getEffectiveCustomFormAnswers,
+  getResidentProfileFieldMeta,
+  type CustomFormAnswersMap,
+  type CustomFormAnswerValue,
+  type ResidentAutoFillValues,
 } from '@/services/customFormService';
 import type { CustomFormField } from '@/types/database';
 
@@ -17,6 +20,8 @@ interface CustomFormRendererProps {
   answers: CustomFormAnswersMap;
   onChangeAnswer: (fieldId: string, value: CustomFormAnswerValue) => void;
   disabled?: boolean;
+  residentInfo?: ResidentAutoFillValues | null;
+  isPreview?: boolean;
 }
 
 function FieldLabelHeader({
@@ -48,8 +53,11 @@ export function CustomFormRenderer({
   answers,
   onChangeAnswer,
   disabled = false,
+  residentInfo = null,
+  isPreview = false,
 }: CustomFormRendererProps) {
   const { colors, isDark } = useTheme();
+  const effectiveAnswers = getEffectiveCustomFormAnswers(fields, answers, residentInfo);
 
   if (fields.length === 0) {
     return (
@@ -64,7 +72,7 @@ export function CustomFormRenderer({
   return (
     <View className="gap-5">
       {fields.map((field) => {
-        const rawValue = answers[field.id];
+        const rawValue = effectiveAnswers[field.id];
 
         if (field.type === 'section_header') {
           return (
@@ -76,6 +84,119 @@ export function CustomFormRenderer({
               {field.helpText ? (
                 <Text className="text-sm leading-5 text-ink-muted">{field.helpText}</Text>
               ) : null}
+            </View>
+          );
+        }
+
+        // Auto-fetched Resident Profile Info (dedicated `resident_info` OR auto-fill enabled text/phone field)
+        if (field.type === 'resident_info' || field.autoFillSource) {
+          const sourceKey = field.autoFillSource ?? 'full_name';
+          const profileMeta = getResidentProfileFieldMeta(sourceKey);
+          const fetchedValue = (residentInfo?.[sourceKey] ?? '').trim();
+          const currentValue = typeof rawValue === 'string' ? rawValue : '';
+          const isLocked = Boolean(field.autoFillReadOnly && fetchedValue.length > 0);
+          const isPhoneField = field.type === 'phone' || sourceKey === 'contact_number';
+          const isMultilineField = field.type === 'long_text' || sourceKey === 'address';
+          const isEmailField = sourceKey === 'email';
+
+          if (isLocked) {
+            return (
+              <View key={field.id} className="gap-2">
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <Text className="text-base font-bold text-ink">
+                    {field.label}
+                    {field.required ? <Text className="text-red-600 dark:text-red-400"> *</Text> : null}
+                  </Text>
+                  <View className="flex-row items-center gap-1 rounded-full border border-primary-200 bg-primary-50 px-2.5 py-0.5">
+                    <MaterialIcons name="lock" size={12} color={colors.primary} />
+                    <Text className="text-[11px] font-bold text-primary">
+                      {isPreview ? 'Auto-Filled (Sample Preview)' : 'Auto-Filled from Profile'}
+                    </Text>
+                  </View>
+                </View>
+
+                {field.helpText ? (
+                  <Text className="text-sm leading-5 text-ink-muted">{field.helpText}</Text>
+                ) : null}
+
+                <View
+                  className="flex-row items-center gap-3 rounded-2xl border-2 px-4 py-3.5"
+                  style={{
+                    borderColor: colors.primary + '44',
+                    backgroundColor: isDark
+                      ? 'rgba(59, 106, 230, 0.12)'
+                      : 'rgba(238, 242, 255, 0.72)',
+                  }}
+                >
+                  <View className="h-9 w-9 items-center justify-center rounded-xl bg-primary-50">
+                    <MaterialIcons
+                      name={profileMeta?.icon ?? 'person'}
+                      size={20}
+                      color={colors.primary}
+                    />
+                  </View>
+                  <Text className="flex-1 text-base font-bold leading-6 text-ink">
+                    {fetchedValue}
+                  </Text>
+                </View>
+              </View>
+            );
+          }
+
+          return (
+            <View key={field.id} className="gap-1.5">
+              <View className="flex-row flex-wrap items-center justify-between gap-2">
+                <View className="flex-row items-center gap-1 rounded-full border border-primary-200 bg-primary-50 px-2.5 py-0.5">
+                  <MaterialIcons
+                    name={fetchedValue.length > 0 ? 'person' : 'info-outline'}
+                    size={12}
+                    color={colors.primary}
+                  />
+                  <Text className="text-[11px] font-bold text-primary">
+                    {fetchedValue.length > 0
+                      ? isPreview
+                        ? 'Pre-Filled from Profile (Sample · Editable)'
+                        : 'Pre-Filled from Your Profile (Editable)'
+                      : 'Not saved on profile yet — please enter below'}
+                  </Text>
+                </View>
+
+                {fetchedValue.length > 0 && currentValue !== fetchedValue && !disabled ? (
+                  <Pressable
+                    onPress={() => onChangeAnswer(field.id, fetchedValue)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    className="flex-row items-center gap-1"
+                  >
+                    <MaterialIcons name="refresh" size={13} color={colors.primary} />
+                    <Text className="text-xs font-bold text-primary">Reset to Profile</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <TextField
+                label={field.label}
+                helperText={
+                  field.helpText ||
+                  (isPhoneField
+                    ? 'Digits and optional leading + only (e.g. 09178246109)'
+                    : undefined)
+                }
+                placeholder={field.placeholder || profileMeta?.sampleValue || 'Type your answer here'}
+                value={currentValue}
+                onChangeText={(text) =>
+                  onChangeAnswer(field.id, isPhoneField ? sanitizePhoneInput(text) : text)
+                }
+                keyboardType={
+                  isPhoneField ? 'phone-pad' : isEmailField ? 'email-address' : 'default'
+                }
+                autoCapitalize={isEmailField ? 'none' : undefined}
+                multiline={isMultilineField}
+                numberOfLines={isMultilineField ? 3 : 1}
+                maxLength={isPhoneField ? 13 : isMultilineField ? 500 : 240}
+                editable={!disabled}
+                required={field.required}
+              />
             </View>
           );
         }

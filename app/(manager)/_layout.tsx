@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Redirect, router, Slot, usePathname } from 'expo-router';
 import { useRef, useState, type ComponentProps, type ComponentRef } from 'react';
-import { Image, Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Platform, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
@@ -9,7 +9,7 @@ import { BrandMark } from '@/components/BrandMark';
 import { Button } from '@/components/Button';
 import { FloatingPillNavBar } from '@/components/FloatingPillNavBar';
 import { GlassBlurTarget, GlassSurface } from '@/components/GlassSurface';
-import { ScalePressable } from '@/components/MotionPrimitives';
+import { AnimatedScreenTransition, ScalePressable } from '@/components/MotionPrimitives';
 import { SettingsButton } from '@/components/SettingsModal';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -113,7 +113,9 @@ export default function ManagerLayout() {
 
   const content = (
     <ManagerDataProvider>
-      <Slot />
+      <AnimatedScreenTransition routeKey={pathname}>
+        <Slot />
+      </AnimatedScreenTransition>
     </ManagerDataProvider>
   );
 
@@ -155,9 +157,10 @@ export default function ManagerLayout() {
                 {NAV_ITEMS.map((item) => {
                   const active = item.isActive(pathname);
                   return (
-                    <Pressable
+                    <ScalePressable
                       key={item.href}
                       onPress={() => router.replace(item.href)}
+                      pressedScale={0.98}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       className={`flex-row items-center gap-3 rounded-full px-4 py-3 ${
@@ -176,7 +179,7 @@ export default function ManagerLayout() {
                       >
                         {item.label}
                       </Text>
-                    </Pressable>
+                    </ScalePressable>
                   );
                 })}
               </View>

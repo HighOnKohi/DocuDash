@@ -2,7 +2,12 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Text, View } from 'react-native';
 
 import { GlassSurface } from '@/components/GlassSurface';
-import { FadeSlideIn, ScalePressable } from '@/components/MotionPrimitives';
+import {
+  FadeSlideIn,
+  getStaggerDelay,
+  MOTION_DURATION,
+  ScalePressable,
+} from '@/components/MotionPrimitives';
 import {
   formatDateTime,
   formatFee,
@@ -86,7 +91,7 @@ export function RequestCard({ request, onPress, index = 0 }: RequestCardProps) {
   );
 
   return (
-    <FadeSlideIn delay={Math.min(index, 8) * 40} duration={280}>
+    <FadeSlideIn delay={getStaggerDelay(index)} duration={MOTION_DURATION.enter}>
       <ScalePressable
         onPress={onPress}
         pressedScale={0.985}

@@ -1,9 +1,9 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import type { ComponentProps } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { GlassSurface } from '@/components/GlassSurface';
+import { FadeSlideIn, MOTION_DURATION } from '@/components/MotionPrimitives';
 import { useTheme } from '@/contexts/ThemeContext';
 
 import { Button } from './Button';
@@ -14,12 +14,14 @@ export function LoadingState({ message = 'Loading...' }: { message?: string }) {
   const { colors } = useTheme();
 
   return (
-    <GlassSurface intensity="regular" borderRadius={20}>
-      <View className="items-center justify-center gap-3 px-6 py-12">
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text className="text-sm font-medium text-ink-muted">{message}</Text>
-      </View>
-    </GlassSurface>
+    <FadeSlideIn duration={MOTION_DURATION.normal} direction="none">
+      <GlassSurface intensity="regular" borderRadius={20}>
+        <View className="items-center justify-center gap-3 px-6 py-12">
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text className="text-sm font-medium text-ink-muted">{message}</Text>
+        </View>
+      </GlassSurface>
+    </FadeSlideIn>
   );
 }
 
@@ -41,7 +43,7 @@ export function EmptyState({
   const { colors } = useTheme();
 
   return (
-    <Animated.View entering={FadeInDown.duration(220)}>
+    <FadeSlideIn duration={MOTION_DURATION.enter} direction="up">
       <GlassSurface intensity="regular" borderRadius={20}>
         <View className="items-center gap-3 px-6 py-10">
           <View className="h-14 w-14 items-center justify-center rounded-full bg-primary-50">
@@ -64,7 +66,7 @@ export function EmptyState({
           ) : null}
         </View>
       </GlassSurface>
-    </Animated.View>
+    </FadeSlideIn>
   );
 }
 
@@ -133,7 +135,7 @@ export function Banner({
   const styles = bannerTones[tone];
 
   return (
-    <Animated.View entering={FadeInDown.duration(220)}>
+    <FadeSlideIn duration={MOTION_DURATION.normal} direction="up">
       <GlassSurface
         intensity="subtle"
         borderRadius={16}
@@ -162,6 +164,6 @@ export function Banner({
           ) : null}
         </View>
       </GlassSurface>
-    </Animated.View>
+    </FadeSlideIn>
   );
 }

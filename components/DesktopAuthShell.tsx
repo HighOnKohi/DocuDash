@@ -1,12 +1,17 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router } from 'expo-router';
 import type { ComponentProps, ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/BrandMark';
 import { GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
-import { FadeSlideIn, ScalePressable } from '@/components/MotionPrimitives';
+import {
+  FadeSlideIn,
+  getStaggerDelay,
+  MOTION_DURATION,
+  ScalePressable,
+} from '@/components/MotionPrimitives';
 import { SettingsButton } from '@/components/SettingsModal';
 import { useTheme } from '@/contexts/ThemeContext';
 
@@ -21,13 +26,13 @@ const DESKTOP_WORKFLOW_STEPS: {
     icon: 'post-add',
     title: '1. Request Online & Upload Valid IDs',
     description:
-      'Choose your barangay certificate, state the purpose, and upload requirements securely.',
+      'Choose your barangay certificate, complete requirements with in-page camera capture, and submit.',
   },
   {
     icon: 'event-available',
-    title: '2. Book a Scheduled Pickup Slot',
+    title: '2. Automatic Estimated Pickup Date',
     description:
-      'Pick a real-time counter window and pay either via GCash QR or cash upon claiming.',
+      'See your barangay’s calculated ready date immediately and pay via GCash QR or cash upon claiming.',
   },
   {
     icon: 'qr-code-2',
@@ -54,17 +59,19 @@ export function DesktopAuthTopBar({ activeRoute }: DesktopAuthTopBarProps) {
         className="mx-auto w-full max-w-7xl flex-row items-center justify-between gap-4 px-8 py-3.5"
         style={{ paddingTop: Math.max(insets.top, 14) }}
       >
-        <Pressable
+        <ScalePressable
           onPress={() => router.replace('/(auth)')}
+          pressedScale={0.97}
           accessibilityRole="button"
           accessibilityLabel="DocuDash Home"
         >
           <BrandMark showTagline={false} />
-        </Pressable>
+        </ScalePressable>
 
         <View className="flex-row items-center gap-2.5">
-          <Pressable
+          <ScalePressable
             onPress={() => router.push('/(auth)/login')}
+            pressedScale={0.96}
             accessibilityRole="button"
             className={`rounded-full px-4 py-2 ${
               activeRoute === 'login' ? 'bg-primary' : 'bg-transparent'
@@ -77,16 +84,17 @@ export function DesktopAuthTopBar({ activeRoute }: DesktopAuthTopBarProps) {
             >
               Sign In
             </Text>
-          </Pressable>
+          </ScalePressable>
 
           {activeRoute === 'register' ? (
-            <Pressable
+            <ScalePressable
               onPress={() => router.push('/(auth)/register')}
+              pressedScale={0.96}
               accessibilityRole="button"
               className="rounded-full bg-primary px-4 py-2"
             >
               <Text className="text-sm font-semibold text-white">Create Account</Text>
-            </Pressable>
+            </ScalePressable>
           ) : (
             <ScalePressable
               onPress={() => router.push('/(auth)/register')}
@@ -101,13 +109,14 @@ export function DesktopAuthTopBar({ activeRoute }: DesktopAuthTopBarProps) {
             </ScalePressable>
           )}
 
-          <Pressable
+          <ScalePressable
             onPress={() => router.push('/(auth)/barangay-admin-request')}
+            pressedScale={0.96}
             accessibilityRole="button"
             className="rounded-full px-3.5 py-2"
           >
             <Text className="text-sm font-semibold text-primary">Barangay Official Access</Text>
-          </Pressable>
+          </ScalePressable>
 
           <SettingsButton compact />
         </View>
@@ -179,7 +188,11 @@ export function DesktopAuthShell({
 
               <View className="gap-3 pt-2">
                 {DESKTOP_WORKFLOW_STEPS.map((step, idx) => (
-                  <FadeSlideIn key={step.title} delay={80 + idx * 70} duration={320}>
+                  <FadeSlideIn
+                    key={step.title}
+                    delay={60 + getStaggerDelay(idx)}
+                    duration={MOTION_DURATION.enter}
+                  >
                     <View className="flex-row items-start gap-3.5 rounded-2xl border border-white/15 bg-white/10 p-4">
                       <View className="h-10 w-10 items-center justify-center rounded-xl bg-amber-400/20">
                         <MaterialIcons name={step.icon} size={22} color="#FBC128" />
@@ -207,7 +220,7 @@ export function DesktopAuthShell({
 
           {/* Right Frosted Form / Portal Column */}
           <View style={{ width: rightMaxWidth }}>
-            <FadeSlideIn delay={100} duration={340}>
+            <FadeSlideIn delay={70} duration={MOTION_DURATION.enter}>
               <GlassSurface intensity="prominent" borderRadius={24} style={{ padding: 28 }}>
                 {children}
               </GlassSurface>

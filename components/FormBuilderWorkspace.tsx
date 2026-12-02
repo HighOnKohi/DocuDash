@@ -11,15 +11,28 @@ import {
   type BuilderDragPayload,
 } from '@/components/DraggableWrapper';
 import { getNestedGlassTileStyle } from '@/components/GlassSurface';
+import {
+  FadeSlideIn,
+  MOTION_DURATION,
+  ScalePressable,
+} from '@/components/MotionPrimitives';
 import { DESKTOP_BREAKPOINT } from '@/constants/theme';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
+  createBasicResidentInfoBundle,
   createDefaultField,
   CUSTOM_FORM_ELEMENT_PALETTE,
   generateCustomFieldId,
   getElementMeta,
+  getResidentProfileFieldMeta,
+  isAutoFillCompatibleFieldType,
+  RESIDENT_PROFILE_FIELDS,
 } from '@/services/customFormService';
-import type { CustomFormField, CustomFormFieldType } from '@/types/database';
+import type {
+  CustomFormField,
+  CustomFormFieldType,
+  ResidentProfileFieldKey,
+} from '@/types/database';
 
 interface FormBuilderWorkspaceProps {
   fields: CustomFormField[];
@@ -46,9 +59,13 @@ export function FormBuilderWorkspace({
   const [activeDrag, setActiveDrag] = useState<BuilderDragPayload | null>(null);
   const [newOptionDrafts, setNewOptionDrafts] = useState<Record<string, string>>({});
 
-  function insertFieldAt(type: CustomFormFieldType, targetIndex?: number) {
+  function insertFieldAt(
+    type: CustomFormFieldType,
+    targetIndex?: number,
+    autoFillSource?: ResidentProfileFieldKey
+  ) {
     if (disabled) return;
-    const created = createDefaultField(type);
+    const created = createDefaultField(type, autoFillSource);
     const next = [...fields];
     const insertIdx =
       typeof targetIndex === 'number'
@@ -57,6 +74,51 @@ export function FormBuilderWorkspace({
     next.splice(insertIdx, 0, created);
     onChangeFields(next);
     setEditingFieldId(created.id);
+  }
+
+  function insertBasicResidentBundle() {
+    if (disabled) return;
+    const existingSources = new Set(
+      fields
+        .map((f) => f.autoFillSource)
+        .filter((s): s is ResidentProfileFieldKey => Boolean(s))
+    );
+    const bundle = createBasicResidentInfoBundle(true).filter(
+      (item) => !item.autoFillSource || !existingSources.has(item.autoFillSource)
+    );
+    const toInsert = bundle.length > 0 ? bundle : createBasicResidentInfoBundle(true);
+    onChangeFields([...toInsert, ...fields]);
+    setEditingFieldId(null);
+  }
+
+  function handleSelectAutoFillSource(
+    field: CustomFormField,
+    nextSource: ResidentProfileFieldKey | null
+  ) {
+    const prevMeta = getResidentProfileFieldMeta(field.autoFillSource);
+    const nextMeta = getResidentProfileFieldMeta(nextSource);
+
+    const patch: Partial<CustomFormField> = {
+      autoFillSource: nextSource,
+      autoFillReadOnly: nextSource ? (field.autoFillReadOnly ?? field.type === 'resident_info') : false,
+    };
+
+    if (nextMeta) {
+      const isDefaultLabel =
+        !field.label.trim() ||
+        field.label === 'Short Answer Question' ||
+        field.label === 'Detailed Information' ||
+        field.label === 'Contact / Emergency Number' ||
+        (prevMeta && field.label === prevMeta.label);
+      if (isDefaultLabel) {
+        patch.label = nextMeta.label;
+      }
+      if (!field.placeholder?.trim() || (prevMeta && field.placeholder === prevMeta.sampleValue)) {
+        patch.placeholder = nextMeta.sampleValue;
+      }
+    }
+
+    updateField(field.id, patch);
   }
 
   function reorderField(fromIndex: number, toIndex: number) {
@@ -76,7 +138,7 @@ export function FormBuilderWorkspace({
     if (disabled) return;
 
     if (payload.source === 'palette') {
-      insertFieldAt(payload.fieldType, targetIndex);
+      insertFieldAt(payload.fieldType, targetIndex, payload.autoFillSource);
       return;
     }
 
@@ -143,53 +205,114 @@ export function FormBuilderWorkspace({
   }
 
   const toolboxSection = (
-    <Card
-      title="Element Toolbox"
-      subtitle={
-        Platform.OS === 'web'
-          ? 'Drag any box onto your form on the right, or click it to add immediately.'
-          : 'Tap any element below to add it to your form.'
-      }
-    >
-      <View className="gap-2.5">
-        {CUSTOM_FORM_ELEMENT_PALETTE.map((item) => (
-          <DraggablePaletteItem
-            key={item.type}
-            fieldType={item.type}
+    <View className="gap-4">
+      <Card
+        animated={false}
+        title="Auto-Fetch Resident Info"
+        subtitle={
+          Platform.OS === 'web'
+            ? 'Drag or tap any profile item to automatically fill it with the resident’s saved details.'
+            : 'Tap any item below to automatically fetch it from the resident’s saved profile.'
+        }
+      >
+        <View className="gap-3">
+          <Button
+            label="Add Name, Phone & Address"
+            icon="person-add"
+            variant="primary"
+            size="sm"
             disabled={disabled}
-            onDragStart={setActiveDrag}
-            onDragEnd={() => setActiveDrag(null)}
-          >
-            <Pressable
+            onPress={insertBasicResidentBundle}
+            fullWidth
+          />
+
+          <View className="flex-row flex-wrap gap-2">
+            {RESIDENT_PROFILE_FIELDS.map((profileField) => {
+              const alreadyAdded = fields.some((f) => f.autoFillSource === profileField.key);
+              return (
+                <DraggablePaletteItem
+                  key={profileField.key}
+                  fieldType="resident_info"
+                  autoFillSource={profileField.key}
+                  disabled={disabled}
+                  onDragStart={setActiveDrag}
+                  onDragEnd={() => setActiveDrag(null)}
+                >
+                  <ScalePressable
+                    disabled={disabled}
+                    pressedScale={0.96}
+                    onPress={() => insertFieldAt('resident_info', undefined, profileField.key)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add auto-fetched ${profileField.shortLabel}`}
+                    pressableStyle={getNestedGlassTileStyle(isDark, alreadyAdded)}
+                    className="flex-row items-center gap-1.5 rounded-full border px-3 py-2"
+                  >
+                    <MaterialIcons
+                      name={alreadyAdded ? 'check-circle' : profileField.icon}
+                      size={15}
+                      color={colors.primary}
+                    />
+                    <Text className="text-xs font-bold text-ink">{profileField.shortLabel}</Text>
+                    <MaterialIcons name="add" size={14} color={colors.primary} />
+                  </ScalePressable>
+                </DraggablePaletteItem>
+              );
+            })}
+          </View>
+        </View>
+      </Card>
+
+      <Card
+        animated={false}
+        title="Element Toolbox"
+        subtitle={
+          Platform.OS === 'web'
+            ? 'Drag any box onto your form on the right, or click it to add immediately.'
+            : 'Tap any element below to add it to your form.'
+        }
+      >
+        <View className="gap-2.5">
+          {CUSTOM_FORM_ELEMENT_PALETTE.map((item) => (
+            <DraggablePaletteItem
+              key={item.type}
+              fieldType={item.type}
               disabled={disabled}
-              onPress={() => insertFieldAt(item.type)}
-              accessibilityRole="button"
-              accessibilityLabel={`Add ${item.label}`}
-              style={getNestedGlassTileStyle(isDark, false)}
-              className="flex-row items-center gap-3 rounded-2xl border p-3"
+              onDragStart={setActiveDrag}
+              onDragEnd={() => setActiveDrag(null)}
             >
-              <View className="h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
-                <MaterialIcons name={item.icon} size={22} color={colors.primary} />
-              </View>
-              <View className="flex-1 gap-0.5">
-                <Text className="text-sm font-bold text-ink">{item.label}</Text>
-                <Text className="text-xs leading-4 text-ink-muted" numberOfLines={2}>
-                  {item.description}
-                </Text>
-              </View>
-              <View className="flex-row items-center gap-1 rounded-full bg-primary px-2.5 py-1.5">
-                <MaterialIcons name="add" size={14} color="#FFFFFF" />
-                <Text className="text-xs font-bold text-white">Add</Text>
-              </View>
-            </Pressable>
-          </DraggablePaletteItem>
-        ))}
-      </View>
-    </Card>
+              <ScalePressable
+                disabled={disabled}
+                pressedScale={0.98}
+                onPress={() => insertFieldAt(item.type)}
+                accessibilityRole="button"
+                accessibilityLabel={`Add ${item.label}`}
+                pressableStyle={getNestedGlassTileStyle(isDark, item.type === 'resident_info')}
+                className="flex-row items-center gap-3 rounded-2xl border p-3"
+              >
+                <View className="h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+                  <MaterialIcons name={item.icon} size={22} color={colors.primary} />
+                </View>
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-sm font-bold text-ink">{item.label}</Text>
+                  <Text className="text-xs leading-4 text-ink-muted" numberOfLines={2}>
+                    {item.description}
+                  </Text>
+                </View>
+                <View className="flex-row items-center gap-1 rounded-full bg-primary px-2.5 py-1.5">
+                  <MaterialIcons name="add" size={14} color="#FFFFFF" />
+                  <Text className="text-xs font-bold text-white">Add</Text>
+                </View>
+              </ScalePressable>
+            </DraggablePaletteItem>
+          ))}
+        </View>
+      </Card>
+    </View>
   );
 
   const canvasSection = (
     <Card
+      animated={false}
       title={`Your Form Canvas (${fields.length} ${fields.length === 1 ? 'element' : 'elements'})`}
       subtitle={
         Platform.OS === 'web'
@@ -222,9 +345,16 @@ export function FormBuilderWorkspace({
             {fields.map((field, index) => {
               const meta = getElementMeta(field.type);
               const isEditing = editingFieldId === field.id;
+              const autoFillMeta = getResidentProfileFieldMeta(field.autoFillSource);
+              const supportsAutoFill = isAutoFillCompatibleFieldType(field.type);
 
               return (
-                <View key={field.id} className="gap-2">
+                <FadeSlideIn
+                  key={field.id}
+                  duration={MOTION_DURATION.normal}
+                  enableLayout
+                  className="gap-2"
+                >
                   <DraggableCanvasCard
                     index={index}
                     totalCount={fields.length}
@@ -261,6 +391,19 @@ export function FormBuilderWorkspace({
                             <MaterialIcons name={meta.icon} size={14} color={colors.primary} />
                             <Text className="text-xs font-bold text-ink">{meta.shortLabel}</Text>
                           </View>
+                          {autoFillMeta ? (
+                            <View className="flex-row items-center gap-1 rounded-full border border-primary-200 bg-primary-50 px-2.5 py-0.5">
+                              <MaterialIcons
+                                name={field.autoFillReadOnly ? 'lock' : 'sync'}
+                                size={12}
+                                color={colors.primary}
+                              />
+                              <Text className="text-xs font-bold text-primary">
+                                Auto-Fetch: {autoFillMeta.shortLabel}
+                                {field.autoFillReadOnly ? ' (Locked)' : ' (Editable)'}
+                              </Text>
+                            </View>
+                          ) : null}
                         </View>
 
                         {!meta.isDisplayOnly ? (
@@ -447,6 +590,108 @@ export function FormBuilderWorkspace({
                             </View>
                           ) : null}
 
+                          {supportsAutoFill ? (
+                            <View className="gap-3 rounded-xl border border-primary-200 bg-primary-50/50 p-3.5 dark:border-primary-800 dark:bg-primary-950/30">
+                              <View className="gap-0.5">
+                                <View className="flex-row items-center gap-1.5">
+                                  <MaterialIcons name="person" size={16} color={colors.primary} />
+                                  <Text className="text-xs font-extrabold uppercase tracking-wider text-primary">
+                                    Fetch Resident Profile Information
+                                  </Text>
+                                </View>
+                                <Text className="text-xs leading-5 text-ink-muted">
+                                  {field.type === 'resident_info'
+                                    ? 'Choose which detail to pull automatically from the resident’s DocuDash account.'
+                                    : 'Optional — automatically pre-fill this question from the resident’s saved profile.'}
+                                </Text>
+                              </View>
+
+                              <View className="flex-row flex-wrap gap-2">
+                                {field.type !== 'resident_info' ? (
+                                  <Pressable
+                                    disabled={disabled}
+                                    onPress={() => handleSelectAutoFillSource(field, null)}
+                                    accessibilityRole="radio"
+                                    accessibilityState={{ selected: !field.autoFillSource }}
+                                    className={`rounded-full border px-3 py-1.5 ${
+                                      !field.autoFillSource
+                                        ? 'border-primary bg-primary'
+                                        : 'border-border bg-surface'
+                                    }`}
+                                  >
+                                    <Text
+                                      className={`text-xs font-bold ${
+                                        !field.autoFillSource ? 'text-white' : 'text-ink-muted'
+                                      }`}
+                                    >
+                                      Manual Entry
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
+
+                                {RESIDENT_PROFILE_FIELDS.map((profileOpt) => {
+                                  const selected = field.autoFillSource === profileOpt.key;
+                                  return (
+                                    <Pressable
+                                      key={profileOpt.key}
+                                      disabled={disabled}
+                                      onPress={() =>
+                                        handleSelectAutoFillSource(field, profileOpt.key)
+                                      }
+                                      accessibilityRole="radio"
+                                      accessibilityState={{ selected }}
+                                      className={`flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 ${
+                                        selected
+                                          ? 'border-primary bg-primary'
+                                          : 'border-border bg-surface'
+                                      }`}
+                                    >
+                                      <MaterialIcons
+                                        name={profileOpt.icon}
+                                        size={14}
+                                        color={selected ? '#FFFFFF' : colors.primary}
+                                      />
+                                      <Text
+                                        className={`text-xs font-bold ${
+                                          selected ? 'text-white' : 'text-ink'
+                                        }`}
+                                      >
+                                        {profileOpt.shortLabel}
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
+
+                              {field.autoFillSource ? (
+                                <View className="flex-row items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5">
+                                  <View className="flex-1">
+                                    <Text className="text-sm font-bold text-ink">
+                                      Lock Field (Read-Only from Profile)
+                                    </Text>
+                                    <Text className="text-xs leading-4 text-ink-muted">
+                                      {field.autoFillReadOnly
+                                        ? 'Locked — displays the resident’s saved profile detail as read-only (auto-unlocks if blank on profile).'
+                                        : 'Editable — pre-fills automatically, and residents can still update it for this request.'}
+                                    </Text>
+                                  </View>
+                                  <Switch
+                                    value={Boolean(field.autoFillReadOnly)}
+                                    disabled={disabled}
+                                    onValueChange={(val) =>
+                                      updateField(field.id, { autoFillReadOnly: val })
+                                    }
+                                    trackColor={{
+                                      false: colors.borderStrong,
+                                      true: colors.primary,
+                                    }}
+                                    thumbColor="#FFFFFF"
+                                  />
+                                </View>
+                              ) : null}
+                            </View>
+                          ) : null}
+
                           {!meta.isDisplayOnly ? (
                             <View className="flex-row items-center justify-between gap-3 rounded-xl border border-border bg-surface-muted px-3.5 py-2.5">
                               <View className="flex-1">
@@ -521,7 +766,7 @@ export function FormBuilderWorkspace({
                     onDropPayload={handleDropPayload}
                     label={`Drop here to place after #${index + 1}`}
                   />
-                </View>
+                </FadeSlideIn>
               );
             })}
           </>

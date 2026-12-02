@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
 import { useGlassCanvasStyle } from '@/components/GlassSurface';
+import { FadeSlideIn, MOTION_DURATION, ScalePressable } from '@/components/MotionPrimitives';
 import {
   INITIAL_PHILIPPINE_ADDRESS_VALUE,
   PhilippineAddressFields,
@@ -174,7 +175,8 @@ export default function CompleteProfileScreen() {
             <SettingsButton compact />
           </View>
 
-          {/* Header */}
+          {/* Header & Form */}
+          <FadeSlideIn duration={MOTION_DURATION.enter} className="gap-6">
           <View className="items-center gap-2.5 pt-1">
             <Image
               source={logoSource}
@@ -435,23 +437,22 @@ export default function CompleteProfileScreen() {
           <View className="gap-4 pt-2">
             {errorMessage ? <Banner tone="error" message={errorMessage} /> : null}
 
-            <Pressable
+            <ScalePressable
               onPress={() => void handleSubmit()}
               disabled={submitting || signingOut}
+              pressedScale={0.97}
+              containerStyle={{ width: '100%' }}
               accessibilityRole="button"
               accessibilityLabel="Complete Registration"
               accessibilityState={{ disabled: submitting || signingOut, busy: submitting }}
               className="min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6"
-              style={({ pressed }) =>
-                pressed && !submitting && !signingOut ? { opacity: 0.9 } : undefined
-              }
             >
               {submitting ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <Text className="text-base font-bold text-white">Complete Registration</Text>
               )}
-            </Pressable>
+            </ScalePressable>
 
             <Pressable
               onPress={() => void handleSwitchAccount()}
@@ -466,6 +467,7 @@ export default function CompleteProfileScreen() {
               </Text>
             </Pressable>
           </View>
+          </FadeSlideIn>
         </View>
       </ScrollView>
 

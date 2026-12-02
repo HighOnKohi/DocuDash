@@ -3,16 +3,21 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { useTheme } from '@/contexts/ThemeContext';
-import type { CustomFormFieldType } from '@/types/database';
+import type { CustomFormFieldType, ResidentProfileFieldKey } from '@/types/database';
 
 export type BuilderDragPayload =
-  | { source: 'palette'; fieldType: CustomFormFieldType }
+  | {
+      source: 'palette';
+      fieldType: CustomFormFieldType;
+      autoFillSource?: ResidentProfileFieldKey;
+    }
   | { source: 'canvas'; fromIndex: number };
 
 const DRAG_MIME = 'application/x-docudash-form-item';
 
 export interface DraggablePaletteItemProps {
   fieldType: CustomFormFieldType;
+  autoFillSource?: ResidentProfileFieldKey;
   disabled?: boolean;
   onDragStart: (payload: BuilderDragPayload) => void;
   onDragEnd: () => void;
@@ -21,6 +26,7 @@ export interface DraggablePaletteItemProps {
 
 export function DraggablePaletteItem({
   fieldType,
+  autoFillSource,
   disabled = false,
   onDragStart,
   onDragEnd,
@@ -33,7 +39,11 @@ export function DraggablePaletteItem({
       draggable={!disabled}
       onDragStart={(event) => {
         if (disabled) return;
-        const payload: BuilderDragPayload = { source: 'palette', fieldType };
+        const payload: BuilderDragPayload = {
+          source: 'palette',
+          fieldType,
+          ...(autoFillSource ? { autoFillSource } : {}),
+        };
         event.dataTransfer.effectAllowed = 'copy';
         try {
           event.dataTransfer.setData(DRAG_MIME, JSON.stringify(payload));

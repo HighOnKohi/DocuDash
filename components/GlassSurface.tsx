@@ -32,9 +32,10 @@ import {
   type ViewProps,
   type ViewStyle,
 } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { createModalEnterAnimation } from '@/components/MotionPrimitives';
 import { useTheme } from '@/contexts/ThemeContext';
 
 if (Platform.OS === 'ios') {
@@ -386,7 +387,7 @@ function AndroidModalDialog({ entry }: { entry: AndroidModalEntry }) {
         pointerEvents="box-none"
       >
         <Animated.View
-          entering={FadeInDown.duration(240).springify().damping(22).stiffness(240)}
+          entering={createModalEnterAnimation()}
           style={{
             width: '100%',
             maxWidth: entry.maxWidth,
@@ -942,7 +943,7 @@ export function GlassModal({
         className="flex-1 items-center justify-center bg-black/55 px-4 py-6"
       >
         <Animated.View
-          entering={FadeInDown.duration(240).springify().damping(22).stiffness(240)}
+          entering={createModalEnterAnimation()}
           style={{
             width: '100%',
             maxWidth,

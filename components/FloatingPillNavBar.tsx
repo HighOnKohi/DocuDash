@@ -11,7 +11,12 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassSurface, type GlassSurfaceProps } from '@/components/GlassSurface';
-import { SPRING_FLUID, SPRING_SNAPPY } from '@/components/MotionPrimitives';
+import {
+  MOTION_DURATION,
+  SPRING_FLUID,
+  SPRING_GENTLE,
+  SPRING_SNAPPY,
+} from '@/components/MotionPrimitives';
 import { useTheme } from '@/contexts/ThemeContext';
 
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
@@ -191,8 +196,11 @@ export function FloatingPillNavBar({
     >
       {visible ? (
         <Animated.View
-          entering={FadeInUp.duration(260).springify().damping(22).stiffness(240)}
-          exiting={FadeOutDown.duration(180)}
+          entering={FadeInUp.duration(MOTION_DURATION.normal)
+            .springify()
+            .damping(SPRING_GENTLE.damping)
+            .stiffness(220)}
+          exiting={FadeOutDown.duration(MOTION_DURATION.fast)}
           style={{ width: '100%', maxWidth }}
         >
           <GlassSurface

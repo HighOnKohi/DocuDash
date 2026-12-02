@@ -15,7 +15,12 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { GlassGroup, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
-import { ScalePressable } from '@/components/MotionPrimitives';
+import {
+  FadeSlideIn,
+  getStaggerDelay,
+  MOTION_DURATION,
+  ScalePressable,
+} from '@/components/MotionPrimitives';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StatusBadge } from '@/components/StatusBadge';
 import {
@@ -200,59 +205,83 @@ export default function AdminDashboardScreen() {
 
         {/* Daily pickup & queue metrics */}
         <GlassGroup spacing={12} className="flex-row flex-wrap gap-3">
-          <GlassSurface intensity="subtle" borderRadius={16} style={{ minWidth: 155, flex: 1 }}>
-            <View className="p-4">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-xs font-semibold text-ink-subtle">Pending Queue</Text>
-                <MaterialIcons name="schedule" size={18} color={colors.warning} />
-              </View>
-              <Text className="mt-1.5 text-3xl font-bold text-ink">{metrics.counts.pending}</Text>
-              <Text className="mt-0.5 text-xs text-ink-muted">Awaiting staff intake</Text>
-            </View>
-          </GlassSurface>
-
-          <GlassSurface intensity="subtle" borderRadius={16} style={{ minWidth: 155, flex: 1 }}>
-            <View className="p-4">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-xs font-semibold text-ink-subtle">Under Review</Text>
-                <MaterialIcons name="rate-review" size={18} color={colors.info} />
-              </View>
-              <Text className="mt-1.5 text-3xl font-bold text-ink">{metrics.counts.reviewing}</Text>
-              <Text className="mt-0.5 text-xs text-ink-muted">In active verification</Text>
-            </View>
-          </GlassSurface>
-
-          <GlassSurface
-            intensity="subtle"
-            borderRadius={16}
-            style={{ minWidth: 155, flex: 1, borderColor: colors.primary + '38' }}
+          <FadeSlideIn
+            delay={getStaggerDelay(0)}
+            duration={MOTION_DURATION.enter}
+            style={{ minWidth: 155, flex: 1 }}
           >
-            <View className="p-4">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-xs font-semibold text-ink-subtle">Ready for Pickup</Text>
-                <MaterialIcons name="qr-code-2" size={18} color={colors.primary} />
+            <GlassSurface intensity="subtle" borderRadius={16} style={{ flex: 1 }}>
+              <View className="p-4">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-semibold text-ink-subtle">Pending Queue</Text>
+                  <MaterialIcons name="schedule" size={18} color={colors.warning} />
+                </View>
+                <Text className="mt-1.5 text-3xl font-bold text-ink">{metrics.counts.pending}</Text>
+                <Text className="mt-0.5 text-xs text-ink-muted">Awaiting staff intake</Text>
               </View>
-              <Text className="mt-1.5 text-3xl font-bold text-primary">{metrics.counts.ready}</Text>
-              <Text className="mt-0.5 text-xs text-ink-muted">
-                {metrics.todayPickupsReady} estimated today
-              </Text>
-            </View>
-          </GlassSurface>
+            </GlassSurface>
+          </FadeSlideIn>
 
-          <GlassSurface intensity="subtle" borderRadius={16} style={{ minWidth: 155, flex: 1 }}>
-            <View className="p-4">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-xs font-semibold text-ink-subtle">Released Today</Text>
-                <MaterialIcons name="task-alt" size={18} color={colors.success} />
+          <FadeSlideIn
+            delay={getStaggerDelay(1)}
+            duration={MOTION_DURATION.enter}
+            style={{ minWidth: 155, flex: 1 }}
+          >
+            <GlassSurface intensity="subtle" borderRadius={16} style={{ flex: 1 }}>
+              <View className="p-4">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-semibold text-ink-subtle">Under Review</Text>
+                  <MaterialIcons name="rate-review" size={18} color={colors.info} />
+                </View>
+                <Text className="mt-1.5 text-3xl font-bold text-ink">{metrics.counts.reviewing}</Text>
+                <Text className="mt-0.5 text-xs text-ink-muted">In active verification</Text>
               </View>
-              <Text className="mt-1.5 text-3xl font-bold text-ink">
-                {metrics.todayCompleted}
-              </Text>
-              <Text className="mt-0.5 text-xs text-ink-muted">
-                {metrics.counts.completed} total completed
-              </Text>
-            </View>
-          </GlassSurface>
+            </GlassSurface>
+          </FadeSlideIn>
+
+          <FadeSlideIn
+            delay={getStaggerDelay(2)}
+            duration={MOTION_DURATION.enter}
+            style={{ minWidth: 155, flex: 1 }}
+          >
+            <GlassSurface
+              intensity="subtle"
+              borderRadius={16}
+              style={{ flex: 1, borderColor: colors.primary + '38' }}
+            >
+              <View className="p-4">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-semibold text-ink-subtle">Ready for Pickup</Text>
+                  <MaterialIcons name="qr-code-2" size={18} color={colors.primary} />
+                </View>
+                <Text className="mt-1.5 text-3xl font-bold text-primary">{metrics.counts.ready}</Text>
+                <Text className="mt-0.5 text-xs text-ink-muted">
+                  {metrics.todayPickupsReady} estimated today
+                </Text>
+              </View>
+            </GlassSurface>
+          </FadeSlideIn>
+
+          <FadeSlideIn
+            delay={getStaggerDelay(3)}
+            duration={MOTION_DURATION.enter}
+            style={{ minWidth: 155, flex: 1 }}
+          >
+            <GlassSurface intensity="subtle" borderRadius={16} style={{ flex: 1 }}>
+              <View className="p-4">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs font-semibold text-ink-subtle">Released Today</Text>
+                  <MaterialIcons name="task-alt" size={18} color={colors.success} />
+                </View>
+                <Text className="mt-1.5 text-3xl font-bold text-ink">
+                  {metrics.todayCompleted}
+                </Text>
+                <Text className="mt-0.5 text-xs text-ink-muted">
+                  {metrics.counts.completed} total completed
+                </Text>
+              </View>
+            </GlassSurface>
+          </FadeSlideIn>
         </GlassGroup>
 
         {errorMessage ? (
@@ -352,7 +381,7 @@ export default function AdminDashboardScreen() {
               />
             ) : (
               <View className="gap-3">
-                {filteredRequests.map((req) => {
+                {filteredRequests.map((req, index) => {
                   const attachmentCount = req.attachments?.length ?? 0;
                   const isDeletedAccount = Boolean(req.resident_account_deleted || !req.resident_id);
                   const residentName =
@@ -360,18 +389,22 @@ export default function AdminDashboardScreen() {
                   const residentContact =
                     req.resident?.contact_number ?? req.resident_contact_number ?? null;
                   return (
-                    <Pressable
+                    <FadeSlideIn
                       key={req.id}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/(admin)/requests/[id]',
-                          params: { id: req.id },
-                        })
-                      }
-                      accessibilityRole="button"
-                      className="gap-3 rounded-lg border border-border bg-surface-muted p-4 lg:flex-row lg:items-center lg:justify-between"
-                      style={({ pressed }) => (pressed ? { opacity: 0.92 } : undefined)}
+                      delay={getStaggerDelay(index)}
+                      duration={MOTION_DURATION.enter}
                     >
+                      <ScalePressable
+                        onPress={() =>
+                          router.push({
+                            pathname: '/(admin)/requests/[id]',
+                            params: { id: req.id },
+                          })
+                        }
+                        pressedScale={0.99}
+                        accessibilityRole="button"
+                        className="gap-3 rounded-lg border border-border bg-surface-muted p-4 lg:flex-row lg:items-center lg:justify-between"
+                      >
                       <View className="flex-1 gap-1.5">
                         <View className="flex-row flex-wrap items-center gap-2">
                           <Text className="text-base font-bold text-ink">
@@ -474,7 +507,8 @@ export default function AdminDashboardScreen() {
                         </Text>
                         <MaterialIcons name="chevron-right" size={20} color={colors.primary} />
                       </View>
-                    </Pressable>
+                      </ScalePressable>
+                    </FadeSlideIn>
                   );
                 })}
               </View>

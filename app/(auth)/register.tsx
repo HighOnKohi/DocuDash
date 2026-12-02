@@ -20,6 +20,11 @@ import { BotProtectionField } from '@/components/BotProtectionField';
 import { DesktopAuthTopBar } from '@/components/DesktopAuthShell';
 import { GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
 import {
+  FadeSlideIn,
+  ScalePressable,
+  StepTransitionView,
+} from '@/components/MotionPrimitives';
+import {
   INITIAL_PHILIPPINE_ADDRESS_VALUE,
   PhilippineAddressFields,
   type PhilippineAddressValue,
@@ -57,6 +62,7 @@ export default function RegisterScreen() {
 
   // Pagination state
   const [currentStep, setCurrentStep] = useState(0);
+  const [stepDirection, setStepDirection] = useState<'forward' | 'backward' | 'none'>('none');
   const [highestReachedStep, setHighestReachedStep] = useState(0);
 
   // Bot protection
@@ -168,6 +174,7 @@ export default function RegisterScreen() {
     setErrorMessage(null);
     setErrorCode(null);
     setOauthError(null);
+    setStepDirection(clamped > currentStep ? 'forward' : clamped < currentStep ? 'backward' : 'none');
     setCurrentStep(clamped);
     setHighestReachedStep((prev) => Math.max(prev, clamped));
     scrollToTop();
@@ -629,40 +636,45 @@ export default function RegisterScreen() {
   const nextRegisterStep = REGISTER_STEPS[currentStep + 1];
 
   const activeStepContent = (
-    <View className="gap-5">
-      {currentStep === 0 ? (
-        <>
-          {verificationSection}
-          {personalDetailsSection}
-        </>
-      ) : null}
+    <StepTransitionView
+      stepKey={REGISTER_STEPS[currentStep]?.key ?? String(currentStep)}
+      direction={stepDirection}
+    >
+      <View className="gap-5">
+        {currentStep === 0 ? (
+          <>
+            {verificationSection}
+            {personalDetailsSection}
+          </>
+        ) : null}
 
-      {currentStep === 1 ? (
-        <PhilippineAddressFields
-          value={addressValue}
-          onChange={setAddressValue}
-          disabled={isBusy}
-        />
-      ) : null}
+        {currentStep === 1 ? (
+          <PhilippineAddressFields
+            value={addressValue}
+            onChange={setAddressValue}
+            disabled={isBusy}
+          />
+        ) : null}
 
-      {currentStep === 2 ? (
-        <>
-          {summaryPreview}
-          {securitySection}
-          {privacyTermsSection}
-          {requiresBotProtection && !botVerification ? (
-            <BotProtectionField
-              key={`step3-${botResetKey}`}
-              disabled={isBusy || Boolean(configError)}
-              verifiedToken={null}
-              expiresAt={null}
-              onVerified={setBotVerification}
-              onReset={handleResetBotCheck}
-            />
-          ) : null}
-        </>
-      ) : null}
-    </View>
+        {currentStep === 2 ? (
+          <>
+            {summaryPreview}
+            {securitySection}
+            {privacyTermsSection}
+            {requiresBotProtection && !botVerification ? (
+              <BotProtectionField
+                key={`step3-${botResetKey}`}
+                disabled={isBusy || Boolean(configError)}
+                verifiedToken={null}
+                expiresAt={null}
+                onVerified={setBotVerification}
+                onReset={handleResetBotCheck}
+              />
+            ) : null}
+          </>
+        ) : null}
+      </View>
+    </StepTransitionView>
   );
 
   const stepNavigationSection = (
@@ -682,60 +694,58 @@ export default function RegisterScreen() {
 
       <View className="flex-row items-center gap-3">
         {currentStep > 0 ? (
-          <Pressable
+          <ScalePressable
             onPress={handlePrevStep}
             disabled={isBusy}
+            pressedScale={0.96}
             accessibilityRole="button"
             accessibilityLabel="Previous step"
             className="min-h-[54px] flex-row items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-5"
-            style={({ pressed }) => (pressed && !isBusy ? { opacity: 0.85 } : undefined)}
           >
             <MaterialIcons name="arrow-back" size={18} color={colors.ink} />
             <Text className="text-sm font-bold text-ink">Back</Text>
-          </Pressable>
+          </ScalePressable>
         ) : null}
 
         {currentStep < REGISTER_STEPS.length - 1 ? (
-          <Pressable
+          <ScalePressable
             onPress={handleNextStep}
             disabled={Boolean(configError) || isBusy}
+            pressedScale={0.97}
+            containerStyle={{ flex: 1 }}
             accessibilityRole="button"
             accessibilityLabel={`Next: ${nextRegisterStep?.label ?? 'Continue'}`}
-            className={`min-h-[54px] flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
+            className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
               configError ? 'opacity-45' : ''
             }`}
-            style={({ pressed }) =>
-              pressed && !configError && !isBusy ? { opacity: 0.9 } : undefined
-            }
           >
             <Text className="text-base font-bold text-white">
               Next: {nextRegisterStep?.shortLabel ?? 'Continue'}
             </Text>
             <MaterialIcons name="arrow-forward" size={18} color="#FFFFFF" />
-          </Pressable>
+          </ScalePressable>
         ) : (
-          <Pressable
+          <ScalePressable
             onPress={() => void handleSubmit()}
             disabled={Boolean(configError) || isBusy}
+            pressedScale={0.97}
+            containerStyle={{ flex: 1 }}
             accessibilityRole="button"
             accessibilityLabel="Create Account"
             accessibilityState={{
               disabled: Boolean(configError) || isBusy,
               busy: submitting,
             }}
-            className={`min-h-[54px] flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
+            className={`min-h-[54px] w-full flex-row items-center justify-center gap-2 rounded-full bg-primary px-6 ${
               configError ? 'opacity-45' : ''
             }`}
-            style={({ pressed }) =>
-              pressed && !configError && !isBusy ? { opacity: 0.9 } : undefined
-            }
           >
             {submitting ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
               <Text className="text-base font-bold text-white">Create Account</Text>
             )}
-          </Pressable>
+          </ScalePressable>
         )}
       </View>
 
@@ -771,7 +781,8 @@ export default function RegisterScreen() {
             }}
           >
             <View className="mx-auto w-full max-w-2xl">
-              <GlassSurface intensity="prominent" borderRadius={24} style={{ padding: 32 }}>
+              <FadeSlideIn>
+                <GlassSurface intensity="prominent" borderRadius={24} style={{ padding: 32 }}>
                 {confirmationView ? (
                   <View className="mx-auto w-full max-w-md">{confirmationView}</View>
                 ) : (
@@ -809,7 +820,8 @@ export default function RegisterScreen() {
                     {stepNavigationSection}
                   </View>
                 )}
-              </GlassSurface>
+                </GlassSurface>
+              </FadeSlideIn>
             </View>
           </ScrollView>
         </View>

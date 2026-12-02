@@ -2,10 +2,11 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Linking from 'expo-linking';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logoSource from '@/assets/images/logo.png';
+import { FadeSlideIn, MOTION_DURATION, ScalePressable } from '@/components/MotionPrimitives';
 import { Banner } from '@/components/StateView';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -146,7 +147,11 @@ export default function AuthCallbackScreen() {
       className="flex-1 items-center justify-center bg-surface px-6"
       style={{ paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }}
     >
-      <View className="w-full max-w-md items-center gap-5">
+      <FadeSlideIn
+        key={errorMessage ? 'error' : confirmedOnly ? 'confirmed' : 'loading'}
+        duration={MOTION_DURATION.enter}
+        className="w-full max-w-md items-center gap-5"
+      >
         <Image
           source={logoSource}
           resizeMode="contain"
@@ -170,14 +175,16 @@ export default function AuthCallbackScreen() {
               <Banner tone="error" message={errorMessage} />
             </View>
 
-            <Pressable
+            <ScalePressable
               onPress={() => router.replace('/(auth)/login')}
+              pressedScale={0.97}
+              containerStyle={{ width: '100%' }}
               accessibilityRole="button"
               accessibilityLabel="Back to Sign In"
               className="min-h-[52px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
             >
               <Text className="text-base font-bold text-white">Back to Sign In</Text>
-            </Pressable>
+            </ScalePressable>
           </>
         ) : confirmedOnly ? (
           <>
@@ -193,14 +200,16 @@ export default function AuthCallbackScreen() {
               </Text>
             </View>
 
-            <Pressable
+            <ScalePressable
               onPress={() => router.replace('/(auth)/login')}
+              pressedScale={0.97}
+              containerStyle={{ width: '100%' }}
               accessibilityRole="button"
               accessibilityLabel="Go to Sign In"
               className="min-h-[52px] w-full flex-row items-center justify-center rounded-full bg-primary px-6"
             >
               <Text className="text-base font-bold text-white">Go to Sign In</Text>
-            </Pressable>
+            </ScalePressable>
           </>
         ) : (
           <View className="items-center gap-3">
@@ -213,7 +222,7 @@ export default function AuthCallbackScreen() {
             </Text>
           </View>
         )}
-      </View>
+      </FadeSlideIn>
     </View>
   );
 }

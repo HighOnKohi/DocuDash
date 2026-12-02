@@ -29,6 +29,7 @@ import {
   InlineCameraCapture,
   type CapturedCameraPhoto,
 } from '@/components/InlineCameraCapture';
+import { FadeSlideIn, StepTransitionView } from '@/components/MotionPrimitives';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StepProgressBar, type StepProgressItem } from '@/components/StepProgressBar';
 import { TextField } from '@/components/TextField';
@@ -49,8 +50,10 @@ import { getBarangayById, openBarangayHallInMaps } from '@/services/barangayServ
 import {
   buildCustomFormSubmission,
   deriveFallbackPurposeFromSubmissions,
+  getEffectiveCustomFormAnswers,
   getMatchingCustomFormsForDocument,
   listActiveCustomFormsForResident,
+  resolveResidentAutoFillValues,
   subscribeToBarangayCustomForms,
   validateCustomFormAnswers,
   type CustomFormAnswersMap,
@@ -144,13 +147,14 @@ export default function NewRequestScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isDesktop = width >= DESKTOP_BREAKPOINT;
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
   const { colors, isDark } = useTheme();
   const glassCanvasStyle = useGlassCanvasStyle();
   const barangayId = profile?.barangay_id ?? null;
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [currentStep, setCurrentStep] = useState(0);
+  const [stepDirection, setStepDirection] = useState<'forward' | 'backward' | 'none'>('none');
   const [highestReachedStep, setHighestReachedStep] = useState(0);
 
   const [barangay, setBarangay] = useState<Barangay | null>(null);
@@ -256,6 +260,11 @@ export default function NewRequestScreen() {
       active = false;
     };
   }, [barangayId]);
+
+  const residentAutoFillValues = useMemo(
+    () => resolveResidentAutoFillValues(profile, user?.email, barangay),
+    [profile, user?.email, barangay]
+  );
 
   const selectedDocType = useMemo(
     () => documentTypes.find((item) => item.id === selectedDocTypeId) ?? null,
@@ -437,7 +446,11 @@ export default function NewRequestScreen() {
             linked &&
             matchedForms.inlineRequirementForms.some((f) => f.id === linked.id)
           ) {
-            const err = validateCustomFormAnswers(linked, customAnswersByForm[linked.id] ?? {});
+            const err = validateCustomFormAnswers(
+              linked,
+              customAnswersByForm[linked.id] ?? {},
+              residentAutoFillValues
+            );
             if (err) return `${linked.title}: ${err}`;
           }
           continue;
@@ -470,7 +483,8 @@ export default function NewRequestScreen() {
     if (stepDef.kind === 'custom_form') {
       return validateCustomFormAnswers(
         stepDef.form,
-        customAnswersByForm[stepDef.form.id] ?? {}
+        customAnswersByForm[stepDef.form.id] ?? {},
+        residentAutoFillValues
       );
     }
 
@@ -478,7 +492,8 @@ export default function NewRequestScreen() {
       for (const inlineForm of matchedForms.beforeSubmitInlineForms) {
         const err = validateCustomFormAnswers(
           inlineForm,
-          customAnswersByForm[inlineForm.id] ?? {}
+          customAnswersByForm[inlineForm.id] ?? {},
+          residentAutoFillValues
         );
         if (err) return err;
       }
@@ -507,6 +522,7 @@ export default function NewRequestScreen() {
     }
     setFormError(null);
     setActiveCameraTarget(null);
+    setStepDirection(clamped > safeStepIndex ? 'forward' : clamped < safeStepIndex ? 'backward' : 'none');
     setCurrentStep(clamped);
     setHighestReachedStep((prev) => Math.max(prev, clamped));
     scrollToTop();
@@ -678,7 +694,7 @@ export default function NewRequestScreen() {
       }
     }
     const customFormResponses = allApplicableForms.map((form) =>
-      buildCustomFormSubmission(form, customAnswersByForm[form.id] ?? {})
+      buildCustomFormSubmission(form, customAnswersByForm[form.id] ?? {}, residentAutoFillValues)
     );
 
     const effectivePurpose = includesPurposeStep
@@ -789,6 +805,7 @@ export default function NewRequestScreen() {
 
   const step1Card = (
     <Card
+      animated={false}
       title="Step 1: Choose Your Document"
       subtitle={`Tap the certificate or clearance you need from ${barangayDisplayName}.`}
     >
@@ -881,6 +898,7 @@ export default function NewRequestScreen() {
 
   const step2Card = (
     <Card
+      animated={false}
       title={`Step ${safeStepIndex + 1}: State Purpose`}
       subtitle="Tell the barangay office where you will use this document, or tap a common reason below."
     >
@@ -935,6 +953,7 @@ export default function NewRequestScreen() {
 
   const step3Card = selectedDocType ? (
         <Card
+          animated={false}
           title={`Step ${safeStepIndex + 1}: Complete Requirements`}
           subtitle="Complete each numbered item below — take photos of IDs, read barangay notes, or fill out any attached form."
         >
@@ -1056,7 +1075,8 @@ export default function NewRequestScreen() {
                   const formIsValid = linkedForm
                     ? validateCustomFormAnswers(
                         linkedForm,
-                        customAnswersByForm[linkedForm.id] ?? {}
+                        customAnswersByForm[linkedForm.id] ?? {},
+                        residentAutoFillValues
                       ) === null
                     : true;
 
@@ -1124,6 +1144,7 @@ export default function NewRequestScreen() {
                             onChangeAnswer={(fieldId, val) =>
                               handleChangeCustomAnswer(linkedForm.id, fieldId, val)
                             }
+                            residentInfo={residentAutoFillValues}
                             disabled={submitting}
                           />
                         </View>
@@ -1313,6 +1334,7 @@ export default function NewRequestScreen() {
 
   const step4Card = selectedDocType ? (
     <Card
+      animated={false}
       title={`Step ${safeStepIndex + 1}: Payment Option (GCash / Cash)`}
       subtitle={
         selectedDocType.fee > 0
@@ -1462,6 +1484,7 @@ export default function NewRequestScreen() {
       {/* Final Step: Automatic Estimated Pickup Date */}
       {selectedDocType && estimatedPickupDate ? (
         <Card
+          animated={false}
           title={`Step ${safeStepIndex + 1}: Estimated Pickup Date`}
           subtitle="Automatically calculated from your barangay's processing time — no slot booking needed."
         >
@@ -1522,6 +1545,7 @@ export default function NewRequestScreen() {
       {matchedForms.beforeSubmitInlineForms.map((inlineForm) => (
         <Card
           key={inlineForm.id}
+          animated={false}
           title={inlineForm.title}
           subtitle={
             inlineForm.description ||
@@ -1534,6 +1558,7 @@ export default function NewRequestScreen() {
             onChangeAnswer={(fieldId, val) =>
               handleChangeCustomAnswer(inlineForm.id, fieldId, val)
             }
+            residentInfo={residentAutoFillValues}
             disabled={submitting}
           />
         </Card>
@@ -1541,6 +1566,7 @@ export default function NewRequestScreen() {
 
       {/* Review Summary with quick Change actions */}
       <Card
+        animated={false}
         title="Review Before Sending"
         subtitle="Check your details below. Tap Change on any line if you want to edit it."
       >
@@ -1590,7 +1616,11 @@ export default function NewRequestScreen() {
             {wizardSteps.map((stepDef, idx) => {
               if (stepDef.kind !== 'custom_form') return null;
               const questionFields = stepDef.form.fields.filter((f) => f.type !== 'section_header');
-              const answerMap = customAnswersByForm[stepDef.form.id] ?? {};
+              const answerMap = getEffectiveCustomFormAnswers(
+                stepDef.form.fields,
+                customAnswersByForm[stepDef.form.id] ?? {},
+                residentAutoFillValues
+              );
               const answeredCount = questionFields.filter((f) => {
                 const v = answerMap[f.id];
                 if (typeof v === 'boolean') return true;
@@ -1786,33 +1816,38 @@ export default function NewRequestScreen() {
             <LoadingState message="Loading available documents for your barangay..." />
           ) : (
             <>
-              {activeStep.kind === 'document' ? step1Card : null}
-              {activeStep.kind === 'purpose' ? step2Card : null}
-              {activeStep.kind === 'requirements' ? step3Card : null}
-              {activeStep.kind === 'payment' ? step4Card : null}
-              {activeStep.kind === 'custom_form' ? (
-                <Card
-                  title={`Step ${safeStepIndex + 1}: ${activeStep.form.title}`}
-                  subtitle={
-                    activeStep.form.description ||
-                    `Please complete this form provided by ${barangayDisplayName}.`
-                  }
-                >
-                  <CustomFormRenderer
-                    fields={activeStep.form.fields}
-                    answers={customAnswersByForm[activeStep.form.id] ?? {}}
-                    onChangeAnswer={(fieldId, val) =>
-                      handleChangeCustomAnswer(activeStep.form.id, fieldId, val)
+              <StepTransitionView stepKey={activeStep.key} direction={stepDirection}>
+                {activeStep.kind === 'document' ? step1Card : null}
+                {activeStep.kind === 'purpose' ? step2Card : null}
+                {activeStep.kind === 'requirements' ? step3Card : null}
+                {activeStep.kind === 'payment' ? step4Card : null}
+                {activeStep.kind === 'custom_form' ? (
+                  <Card
+                    animated={false}
+                    title={`Step ${safeStepIndex + 1}: ${activeStep.form.title}`}
+                    subtitle={
+                      activeStep.form.description ||
+                      `Please complete this form provided by ${barangayDisplayName}.`
                     }
-                    disabled={submitting}
-                  />
-                </Card>
-              ) : null}
-              {activeStep.kind === 'review' ? step5ReviewSection : null}
+                  >
+                    <CustomFormRenderer
+                      fields={activeStep.form.fields}
+                      answers={customAnswersByForm[activeStep.form.id] ?? {}}
+                      onChangeAnswer={(fieldId, val) =>
+                        handleChangeCustomAnswer(activeStep.form.id, fieldId, val)
+                      }
+                      residentInfo={residentAutoFillValues}
+                      disabled={submitting}
+                    />
+                  </Card>
+                ) : null}
+                {activeStep.kind === 'review' ? step5ReviewSection : null}
+              </StepTransitionView>
 
               {/* Paginated Step Footer Controls */}
               {documentTypes.length > 0 ? (
-                <GlassSurface intensity="regular" borderRadius={20}>
+                <FadeSlideIn delay={60}>
+                  <GlassSurface intensity="regular" borderRadius={20}>
                   <View className="gap-3.5 p-4">
                     {formError ? <Banner tone="error" message={formError} /> : null}
                     {submitProgress ? <Banner tone="info" message={submitProgress} /> : null}
@@ -1858,7 +1893,8 @@ export default function NewRequestScreen() {
                       </View>
                     </View>
                   </View>
-                </GlassSurface>
+                  </GlassSurface>
+                </FadeSlideIn>
               ) : null}
             </>
           )}
