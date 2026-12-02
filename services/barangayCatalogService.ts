@@ -6,6 +6,7 @@ import type {
   DocumentType,
   EffectiveDocumentType,
   RequiredDocSpec,
+  RequirementKind,
 } from '@/types/database';
 
 import { appendAuditLog } from './auditService';
@@ -22,21 +23,40 @@ function isMissingSchemaObjectError(error: unknown): boolean {
   return code === '42P01' || code === '42703' || code === 'PGRST204' || code === 'PGRST205';
 }
 
+export function normalizeRequirementKind(raw: unknown): RequirementKind {
+  if (raw === 'note' || raw === 'custom_form' || raw === 'attachment') {
+    return raw;
+  }
+  return 'attachment';
+}
+
 function normalizeRequiredDocs(raw: unknown): RequiredDocSpec[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const list: RequiredDocSpec[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const obj = item as Partial<RequiredDocSpec>;
+    const obj = item as Partial<RequiredDocSpec> & {
+      requirement_kind?: unknown;
+      custom_form_id?: unknown;
+    };
     const key = typeof obj.key === 'string' ? obj.key.trim() : '';
     const label = typeof obj.label === 'string' ? obj.label.trim() : '';
     if (!key || !label || seen.has(key)) continue;
     seen.add(key);
+    const kind = normalizeRequirementKind(obj.kind ?? obj.requirement_kind);
+    const rawFormId =
+      typeof obj.customFormId === 'string'
+        ? obj.customFormId.trim()
+        : typeof obj.custom_form_id === 'string'
+          ? obj.custom_form_id.trim()
+          : '';
     list.push({
       key,
       label,
       description: typeof obj.description === 'string' ? obj.description.trim() : '',
+      kind,
+      ...(kind === 'custom_form' && rawFormId ? { customFormId: rawFormId } : {}),
     });
   }
   return list;
@@ -178,17 +198,23 @@ export async function getBarangayCatalog(
 
   documents.sort((a, b) => a.name.localeCompare(b.name));
 
-  // Build unified requirement catalog (standard defaults + barangay custom requirements)
+  // Build unified requirement catalog (standard defaults + barangay custom/overridden requirements)
   const reqMap = new Map<string, BarangayRequirementItem>();
+  const builtinKeys = new Set<string>();
 
   for (const dt of allDocs) {
     if (dt.barangay_id && dt.barangay_id !== barangayId) continue;
     for (const spec of normalizeRequiredDocs(dt.required_docs)) {
+      if (!dt.barangay_id) {
+        builtinKeys.add(spec.key);
+      }
       if (!reqMap.has(spec.key)) {
         reqMap.set(spec.key, {
           key: spec.key,
           label: spec.label,
           description: spec.description,
+          kind: normalizeRequirementKind(spec.kind),
+          customFormId: spec.customFormId ?? null,
           isCustom: false,
           assignedDocumentIds: [],
         });
@@ -196,18 +222,39 @@ export async function getBarangayCatalog(
     }
   }
 
+  const customReqByKey = new Map<string, BarangayRequirement>();
   for (const custom of customRequirements) {
+    customReqByKey.set(custom.key, custom);
+    const kind = normalizeRequirementKind(custom.requirement_kind);
     reqMap.set(custom.key, {
       id: custom.id,
       key: custom.key,
       label: custom.label,
       description: custom.description,
-      isCustom: true,
+      kind,
+      customFormId: kind === 'custom_form' ? (custom.custom_form_id ?? null) : null,
+      isCustom: !builtinKeys.has(custom.key),
       assignedDocumentIds: [],
     });
   }
 
   for (const doc of documents) {
+    // Keep each document's requiredDocs synced with any barangay-level requirement edits
+    doc.requiredDocs = doc.requiredDocs.map((spec) => {
+      const override = customReqByKey.get(spec.key);
+      if (!override) return spec;
+      const kind = normalizeRequirementKind(override.requirement_kind);
+      return {
+        key: spec.key,
+        label: override.label,
+        description: override.description,
+        kind,
+        ...(kind === 'custom_form' && override.custom_form_id
+          ? { customFormId: override.custom_form_id }
+          : {}),
+      };
+    });
+
     for (const spec of doc.requiredDocs) {
       let item = reqMap.get(spec.key);
       if (!item) {
@@ -215,6 +262,8 @@ export async function getBarangayCatalog(
           key: spec.key,
           label: spec.label,
           description: spec.description,
+          kind: normalizeRequirementKind(spec.kind),
+          customFormId: spec.customFormId ?? null,
           isCustom: false,
           assignedDocumentIds: [],
         };
@@ -532,14 +581,17 @@ export async function deleteBarangayDocumentType(
 }
 
 /**
- * Adds a new custom requirement to `barangay_requirements` (e.g. "Mayor's Permit")
- * and immediately assigns it to any selected documents in that barangay.
+ * Adds a new custom requirement to `barangay_requirements` (file attachment,
+ * requirement note, or linked custom barangay form) and assigns it to any
+ * selected documents in that barangay.
  */
 export async function addBarangayRequirement(
   barangayId: string,
   input: {
     label: string;
     description?: string;
+    kind?: RequirementKind;
+    customFormId?: string | null;
     assignToDocumentIds: string[];
   },
   allDocuments: EffectiveDocumentType[]
@@ -552,9 +604,22 @@ export async function addBarangayRequirement(
 
   const label = input.label.trim();
   const description = (input.description ?? '').trim().slice(0, 400);
+  const kind: RequirementKind = normalizeRequirementKind(input.kind);
+  const customFormId = kind === 'custom_form' ? (input.customFormId?.trim() || null) : null;
+
   if (label.length < 2 || label.length > 120) {
     throw new ServiceError('Requirement name must be between 2 and 120 characters.', {
       code: 'invalid_requirement_label',
+    });
+  }
+  if (kind === 'note' && description.length < 3) {
+    throw new ServiceError('Please write the requirement note / instruction for residents.', {
+      code: 'invalid_requirement_note',
+    });
+  }
+  if (kind === 'custom_form' && !customFormId) {
+    throw new ServiceError('Please select a custom barangay form to link to this requirement.', {
+      code: 'custom_form_required',
     });
   }
 
@@ -568,6 +633,8 @@ export async function addBarangayRequirement(
       key,
       label,
       description,
+      requirement_kind: kind,
+      custom_form_id: customFormId,
     })
     .select('*')
     .single();
@@ -575,7 +642,7 @@ export async function addBarangayRequirement(
   if (error || !data) {
     if (isMissingSchemaObjectError(error)) {
       throw new ServiceError(
-        'Database migration 010_barangay_document_customization.sql must be applied in Supabase before adding custom requirements.',
+        'Database migration 011_barangay_custom_forms.sql must be applied in Supabase before adding custom requirement types.',
         { code: 'migration_required' }
       );
     }
@@ -588,7 +655,13 @@ export async function addBarangayRequirement(
   }
 
   const selectedIds = new Set(input.assignToDocumentIds);
-  const spec: RequiredDocSpec = { key: data.key, label: data.label, description: data.description };
+  const spec: RequiredDocSpec = {
+    key: data.key,
+    label: data.label,
+    description: data.description,
+    kind,
+    ...(customFormId ? { customFormId } : {}),
+  };
 
   for (const doc of allDocuments) {
     if (!selectedIds.has(doc.id)) continue;
@@ -608,6 +681,8 @@ export async function addBarangayRequirement(
       barangay_id: barangayId,
       requirement_key: data.key,
       requirement_label: data.label,
+      requirement_kind: kind,
+      custom_form_id: customFormId,
       assigned_documents_count: selectedIds.size,
       operation: 'added',
     },
@@ -617,17 +692,273 @@ export async function addBarangayRequirement(
 }
 
 /**
+ * Edits any requirement (custom or barangay-local override of a built-in
+ * requirement) — updating its name, instructions, type (attachment/note/form),
+ * linked custom form, and which documents require it.
+ */
+export async function updateBarangayRequirement(
+  barangayId: string,
+  existing: BarangayRequirementItem,
+  input: {
+    label: string;
+    description?: string;
+    kind: RequirementKind;
+    customFormId?: string | null;
+    assignToDocumentIds: string[];
+  },
+  allDocuments: EffectiveDocumentType[]
+): Promise<BarangayRequirement> {
+  if (!barangayId) {
+    throw new ServiceError('Please link your barangay office first.', {
+      code: 'barangay_required',
+    });
+  }
+
+  const label = input.label.trim();
+  const description = (input.description ?? '').trim().slice(0, 400);
+  const kind: RequirementKind = normalizeRequirementKind(input.kind);
+  const customFormId = kind === 'custom_form' ? (input.customFormId?.trim() || null) : null;
+
+  if (label.length < 2 || label.length > 120) {
+    throw new ServiceError('Requirement name must be between 2 and 120 characters.', {
+      code: 'invalid_requirement_label',
+    });
+  }
+  if (kind === 'note' && description.length < 3) {
+    throw new ServiceError('Please write the requirement note / instruction for residents.', {
+      code: 'invalid_requirement_note',
+    });
+  }
+  if (kind === 'custom_form' && !customFormId) {
+    throw new ServiceError('Please select a custom barangay form to link to this requirement.', {
+      code: 'custom_form_required',
+    });
+  }
+
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from('barangay_requirements')
+    .upsert(
+      {
+        barangay_id: barangayId,
+        key: existing.key,
+        label,
+        description,
+        requirement_kind: kind,
+        custom_form_id: customFormId,
+      },
+      { onConflict: 'barangay_id,key' }
+    )
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    if (isMissingSchemaObjectError(error)) {
+      throw new ServiceError(
+        'Database migration 011_barangay_custom_forms.sql must be applied in Supabase before editing requirement types.',
+        { code: 'migration_required' }
+      );
+    }
+    throw toServiceError(error, 'Unable to update requirement.');
+  }
+
+  const selectedIds = new Set(input.assignToDocumentIds);
+  const updatedSpec: RequiredDocSpec = {
+    key: existing.key,
+    label,
+    description,
+    kind,
+    ...(customFormId ? { customFormId } : {}),
+  };
+
+  for (const doc of allDocuments) {
+    const currentlyHas = doc.requiredDocs.some((r) => r.key === existing.key);
+    const shouldHave = selectedIds.has(doc.id);
+
+    if (shouldHave) {
+      const nextDocs = currentlyHas
+        ? doc.requiredDocs.map((r) => (r.key === existing.key ? updatedSpec : r))
+        : [...doc.requiredDocs, updatedSpec];
+      await saveBarangayDocumentConfig(
+        barangayId,
+        doc,
+        { requiredDocs: nextDocs },
+        { skipAudit: true }
+      );
+    } else if (currentlyHas) {
+      await saveBarangayDocumentConfig(
+        barangayId,
+        doc,
+        { requiredDocs: doc.requiredDocs.filter((r) => r.key !== existing.key) },
+        { skipAudit: true }
+      );
+    }
+  }
+
+  await appendAuditLog({
+    action: 'requirement_catalog_updated',
+    barangayId,
+    metadata: {
+      barangay_id: barangayId,
+      requirement_key: existing.key,
+      requirement_label: label,
+      requirement_kind: kind,
+      custom_form_id: customFormId,
+      assigned_documents_count: selectedIds.size,
+      operation: 'updated',
+    },
+  }).catch(() => {});
+
+  return data;
+}
+
+/**
+ * Syncs a `via_requirement` custom form with its linked entry in `barangay_requirements`
+ * and updates document assignments in one atomic helper called from the Form Builder.
+ */
+export async function syncCustomFormRequirementBinding(
+  barangayId: string,
+  form: { id: string; title: string; description: string },
+  assignToDocumentIds: string[],
+  allDocuments: EffectiveDocumentType[]
+): Promise<void> {
+  const supabase = getSupabaseClient();
+
+  const { data: existingRows } = await supabase
+    .from('barangay_requirements')
+    .select('*')
+    .eq('barangay_id', barangayId)
+    .eq('custom_form_id', form.id)
+    .limit(1);
+
+  const existingRow = existingRows?.[0] as BarangayRequirement | undefined;
+  const reqKey = existingRow?.key ?? `form_${slugifyRequirementKey(form.title).slice(0, 48)}`;
+  const label = form.title.trim().slice(0, 120);
+  const description = form.description.trim().slice(0, 400);
+
+  const { error } = await supabase
+    .from('barangay_requirements')
+    .upsert(
+      {
+        barangay_id: barangayId,
+        key: reqKey,
+        label,
+        description,
+        requirement_kind: 'custom_form',
+        custom_form_id: form.id,
+      },
+      { onConflict: 'barangay_id,key' }
+    );
+
+  if (error) {
+    if (isMissingSchemaObjectError(error)) return;
+    throw toServiceError(error, 'Unable to link custom form to barangay requirements.');
+  }
+
+  const selectedIds = new Set(assignToDocumentIds);
+  const spec: RequiredDocSpec = {
+    key: reqKey,
+    label,
+    description,
+    kind: 'custom_form',
+    customFormId: form.id,
+  };
+
+  for (const doc of allDocuments) {
+    const currentlyHas = doc.requiredDocs.some(
+      (r) => r.key === reqKey || (r.kind === 'custom_form' && r.customFormId === form.id)
+    );
+    const shouldHave = selectedIds.has(doc.id);
+
+    if (shouldHave) {
+      const nextDocs = currentlyHas
+        ? doc.requiredDocs.map((r) =>
+            r.key === reqKey || (r.kind === 'custom_form' && r.customFormId === form.id) ? spec : r
+          )
+        : [...doc.requiredDocs, spec];
+      await saveBarangayDocumentConfig(
+        barangayId,
+        doc,
+        { requiredDocs: nextDocs },
+        { skipAudit: true }
+      );
+    } else if (currentlyHas) {
+      await saveBarangayDocumentConfig(
+        barangayId,
+        doc,
+        {
+          requiredDocs: doc.requiredDocs.filter(
+            (r) => r.key !== reqKey && !(r.kind === 'custom_form' && r.customFormId === form.id)
+          ),
+        },
+        { skipAudit: true }
+      );
+    }
+  }
+}
+
+/**
+ * Unlinks and removes any `barangay_requirements` rows connected to a custom form
+ * (used when deleting a custom form or switching it away from requirement-based binding).
+ */
+export async function unlinkCustomFormFromRequirements(
+  barangayId: string,
+  customFormId: string,
+  allDocuments: EffectiveDocumentType[]
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  const { data: linkedRows } = await supabase
+    .from('barangay_requirements')
+    .select('id, key')
+    .eq('barangay_id', barangayId)
+    .eq('custom_form_id', customFormId);
+
+  const linkedKeys = new Set((linkedRows ?? []).map((row) => row.key));
+
+  for (const doc of allDocuments) {
+    const hasLinked = doc.requiredDocs.some(
+      (r) => linkedKeys.has(r.key) || (r.kind === 'custom_form' && r.customFormId === customFormId)
+    );
+    if (!hasLinked) continue;
+    await saveBarangayDocumentConfig(
+      barangayId,
+      doc,
+      {
+        requiredDocs: doc.requiredDocs.filter(
+          (r) =>
+            !linkedKeys.has(r.key) &&
+            !(r.kind === 'custom_form' && r.customFormId === customFormId)
+        ),
+      },
+      { skipAudit: true }
+    );
+  }
+
+  if (linkedRows && linkedRows.length > 0) {
+    await supabase
+      .from('barangay_requirements')
+      .delete()
+      .eq('barangay_id', barangayId)
+      .eq('custom_form_id', customFormId);
+  }
+}
+
+/**
  * Checks or unchecks a requirement for a single document within `barangayId`.
  */
 export async function toggleRequirementForDocument(
   barangayId: string,
-  requirement: Pick<BarangayRequirementItem, 'key' | 'label' | 'description'>,
+  requirement: Pick<
+    BarangayRequirementItem,
+    'key' | 'label' | 'description' | 'kind' | 'customFormId'
+  >,
   doc: EffectiveDocumentType,
   checked: boolean
 ): Promise<void> {
   const exists = doc.requiredDocs.some((item) => item.key === requirement.key);
   if (checked === exists) return;
 
+  const kind = normalizeRequirementKind(requirement.kind);
   const nextDocs: RequiredDocSpec[] = checked
     ? [
         ...doc.requiredDocs,
@@ -635,6 +966,10 @@ export async function toggleRequirementForDocument(
           key: requirement.key,
           label: requirement.label,
           description: requirement.description,
+          kind,
+          ...(kind === 'custom_form' && requirement.customFormId
+            ? { customFormId: requirement.customFormId }
+            : {}),
         },
       ]
     : doc.requiredDocs.filter((item) => item.key !== requirement.key);

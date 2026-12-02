@@ -1,6 +1,7 @@
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 
 import type {
+  CustomFormSubmission,
   DocumentRequest,
   DocumentType,
   NotifyResidentPayload,
@@ -25,6 +26,7 @@ export interface CreateRequestInput {
   purpose: string;
   paymentMethod?: PaymentMethod;
   paymentTiming?: PaymentTiming;
+  customFormResponses?: CustomFormSubmission[];
 }
 
 export interface ListAllRequestsFilters {
@@ -85,15 +87,28 @@ export async function createRequest(input: CreateRequestInput): Promise<Document
   const paymentTiming: PaymentTiming =
     paymentMethod === 'cash' ? 'pay_on_pickup' : (input.paymentTiming ?? 'pay_now');
 
+  const insertPayload: {
+    resident_id: string;
+    document_type_id: string;
+    purpose: string;
+    payment_method: PaymentMethod;
+    payment_timing: PaymentTiming;
+    custom_form_responses?: CustomFormSubmission[];
+  } = {
+    resident_id: residentId,
+    document_type_id: input.documentTypeId,
+    purpose,
+    payment_method: paymentMethod,
+    payment_timing: paymentTiming,
+  };
+
+  if (input.customFormResponses && input.customFormResponses.length > 0) {
+    insertPayload.custom_form_responses = input.customFormResponses;
+  }
+
   const { data, error } = await supabase
     .from('requests')
-    .insert({
-      resident_id: residentId,
-      document_type_id: input.documentTypeId,
-      purpose,
-      payment_method: paymentMethod,
-      payment_timing: paymentTiming,
-    })
+    .insert(insertPayload)
     .select('*')
     .single();
 

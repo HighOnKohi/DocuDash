@@ -27,6 +27,7 @@ import {
   calculateEstimatedPickupDate,
   formatFee,
   formatProcessingTime,
+  formatRequirementKindLabel,
   formatSlotDate,
 } from '@/constants/format';
 import { sanitizeDigitsOnly } from '@/constants/phone';
@@ -43,15 +44,48 @@ import {
   saveBarangayDocumentConfig,
   subscribeToBarangayCatalog,
   toggleRequirementForDocument,
+  updateBarangayRequirement,
 } from '@/services/barangayCatalogService';
+import {
+  listBarangayCustomForms,
+  subscribeToBarangayCustomForms,
+} from '@/services/customFormService';
 import { toServiceError } from '@/services/supabase';
 import type {
+  BarangayCustomForm,
   BarangayRequirementItem,
   EffectiveDocumentType,
   RequiredDocSpec,
+  RequirementKind,
 } from '@/types/database';
 
 type TabKey = 'documents' | 'requirements';
+
+const REQUIREMENT_KIND_OPTIONS: readonly {
+  kind: RequirementKind;
+  title: string;
+  description: string;
+  icon: 'attach-file' | 'info-outline' | 'dynamic-form';
+}[] = [
+  {
+    kind: 'attachment',
+    title: 'Photo / File Attachment',
+    description: 'Resident takes a photo or uploads a file (e.g. Valid ID, Mayor’s Permit).',
+    icon: 'attach-file',
+  },
+  {
+    kind: 'note',
+    title: 'Requirement Note / Reminder',
+    description: 'Important instruction or reminder — no file upload needed (e.g. Bring original Cedula).',
+    icon: 'info-outline',
+  },
+  {
+    kind: 'custom_form',
+    title: 'Linked Custom Barangay Form',
+    description: 'Connects a form from your Custom Form Builder so residents fill it out for ticked documents.',
+    icon: 'dynamic-form',
+  },
+];
 
 const PROCESSING_PRESETS = [
   { label: 'Same Day', days: 0 },
@@ -70,8 +104,9 @@ export default function AdminDocumentsCustomizationScreen() {
   const [activeTab, setActiveTab] = useState<TabKey>('documents');
   const [documents, setDocuments] = useState<EffectiveDocumentType[]>([]);
   const [requirements, setRequirements] = useState<BarangayRequirementItem[]>([]);
+  const [customForms, setCustomForms] = useState<BarangayCustomForm[]>([]);
   const [migrationPending, setMigrationPending] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(barangayId));
   const [refreshing, setRefreshing] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -91,11 +126,14 @@ export default function AdminDocumentsCustomizationScreen() {
   const [docModalError, setDocModalError] = useState<string | null>(null);
   const [savingDoc, setSavingDoc] = useState(false);
 
-  // Add requirement modal state
-  const [reqModalOpen, setReqModalOpen] = useState(false);
-  const [newReqLabel, setNewReqLabel] = useState('');
-  const [newReqDescription, setNewReqDescription] = useState('');
-  const [newReqDocIds, setNewReqDocIds] = useState<string[]>([]);
+  // Add / Edit requirement modal state
+  const [reqModalMode, setReqModalMode] = useState<'create' | 'edit' | null>(null);
+  const [editingReq, setEditingReq] = useState<BarangayRequirementItem | null>(null);
+  const [reqDraftLabel, setReqDraftLabel] = useState('');
+  const [reqDraftDescription, setReqDraftDescription] = useState('');
+  const [reqDraftKind, setReqDraftKind] = useState<RequirementKind>('attachment');
+  const [reqDraftCustomFormId, setReqDraftCustomFormId] = useState<string | null>(null);
+  const [reqDraftDocIds, setReqDraftDocIds] = useState<string[]>([]);
   const [reqModalError, setReqModalError] = useState<string | null>(null);
   const [savingReq, setSavingReq] = useState(false);
 
@@ -108,9 +146,13 @@ export default function AdminDocumentsCustomizationScreen() {
       }
       if (!options.silent) setLoading(true);
       try {
-        const snapshot = await getBarangayCatalog(barangayId);
+        const [snapshot, formsSnap] = await Promise.all([
+          getBarangayCatalog(barangayId),
+          listBarangayCustomForms(barangayId),
+        ]);
         setDocuments(snapshot.documents);
         setRequirements(snapshot.requirements);
+        setCustomForms(formsSnap.forms);
         setMigrationPending(snapshot.migrationPending);
       } catch (error) {
         if (!options.silent) {
@@ -128,7 +170,14 @@ export default function AdminDocumentsCustomizationScreen() {
   );
 
   const subscribeCatalog = useCallback(
-    (notify: () => void) => subscribeToBarangayCatalog(barangayId, notify),
+    (notify: () => void) => {
+      const unsubCatalog = subscribeToBarangayCatalog(barangayId, notify);
+      const unsubForms = subscribeToBarangayCustomForms(barangayId, notify);
+      return () => {
+        unsubCatalog();
+        unsubForms();
+      };
+    },
     [barangayId]
   );
 
@@ -141,11 +190,12 @@ export default function AdminDocumentsCustomizationScreen() {
   useEffect(() => {
     if (!barangayId) return;
     let active = true;
-    void getBarangayCatalog(barangayId)
-      .then((snapshot) => {
+    void Promise.all([getBarangayCatalog(barangayId), listBarangayCustomForms(barangayId)])
+      .then(([snapshot, formsSnap]) => {
         if (!active) return;
         setDocuments(snapshot.documents);
         setRequirements(snapshot.requirements);
+        setCustomForms(formsSnap.forms);
         setMigrationPending(snapshot.migrationPending);
         markSynced();
       })
@@ -164,6 +214,14 @@ export default function AdminDocumentsCustomizationScreen() {
       active = false;
     };
   }, [barangayId, markSynced]);
+
+  const customFormTitleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of customForms) {
+      map.set(f.id, f.title);
+    }
+    return map;
+  }, [customForms]);
 
   const enabledCount = useMemo(
     () => documents.filter((d) => d.isEnabled).length,
@@ -199,10 +257,25 @@ export default function AdminDocumentsCustomizationScreen() {
   }
 
   function openAddRequirementModal() {
-    setReqModalOpen(true);
-    setNewReqLabel('');
-    setNewReqDescription('');
-    setNewReqDocIds([]);
+    setReqModalMode('create');
+    setEditingReq(null);
+    setReqDraftLabel('');
+    setReqDraftDescription('');
+    setReqDraftKind('attachment');
+    setReqDraftCustomFormId(customForms[0]?.id ?? null);
+    setReqDraftDocIds([]);
+    setReqModalError(null);
+    setFeedback(null);
+  }
+
+  function openEditRequirementModal(req: BarangayRequirementItem) {
+    setReqModalMode('edit');
+    setEditingReq(req);
+    setReqDraftLabel(req.label);
+    setReqDraftDescription(req.description);
+    setReqDraftKind(req.kind);
+    setReqDraftCustomFormId(req.customFormId ?? customForms[0]?.id ?? null);
+    setReqDraftDocIds([...req.assignedDocumentIds]);
     setReqModalError(null);
     setFeedback(null);
   }
@@ -213,8 +286,8 @@ export default function AdminDocumentsCustomizationScreen() {
     );
   }
 
-  function toggleNewReqDocId(docId: string) {
-    setNewReqDocIds((prev) =>
+  function toggleReqDraftDocId(docId: string) {
+    setReqDraftDocIds((prev) =>
       prev.includes(docId) ? prev.filter((item) => item !== docId) : [...prev, docId]
     );
   }
@@ -308,7 +381,13 @@ export default function AdminDocumentsCustomizationScreen() {
 
     const reqByKey = new Map<string, RequiredDocSpec>();
     for (const r of requirements) {
-      reqByKey.set(r.key, { key: r.key, label: r.label, description: r.description });
+      reqByKey.set(r.key, {
+        key: r.key,
+        label: r.label,
+        description: r.description,
+        kind: r.kind,
+        ...(r.kind === 'custom_form' && r.customFormId ? { customFormId: r.customFormId } : {}),
+      });
     }
     for (const existingSpec of editingDoc?.requiredDocs ?? []) {
       if (!reqByKey.has(existingSpec.key)) {
@@ -360,38 +439,74 @@ export default function AdminDocumentsCustomizationScreen() {
     }
   }
 
-  async function handleSaveNewRequirement() {
+  async function handleSaveRequirementModal() {
     if (!barangayId) return;
     setReqModalError(null);
-    const trimmedLabel = newReqLabel.trim();
+
+    const trimmedLabel = reqDraftLabel.trim();
+    const trimmedDesc = reqDraftDescription.trim();
     if (trimmedLabel.length < 2 || trimmedLabel.length > 120) {
       setReqModalError('Requirement name must be between 2 and 120 characters.');
+      return;
+    }
+    if (reqDraftKind === 'note' && trimmedDesc.length < 3) {
+      setReqModalError('Please enter the requirement note / reminder text for residents.');
+      return;
+    }
+    if (reqDraftKind === 'custom_form' && !reqDraftCustomFormId) {
+      setReqModalError(
+        'Please select one of your barangay’s custom forms — or create one in the Custom Form Builder first.'
+      );
       return;
     }
 
     setSavingReq(true);
     try {
-      await addBarangayRequirement(
-        barangayId,
-        {
-          label: trimmedLabel,
-          description: newReqDescription.trim(),
-          assignToDocumentIds: newReqDocIds,
-        },
-        documents
-      );
-      await loadCatalog({ silent: true });
-      setReqModalOpen(false);
-      setFeedback({
-        tone: 'success',
-        message: `Added requirement "${trimmedLabel}"${
-          newReqDocIds.length > 0
-            ? ` and assigned it to ${newReqDocIds.length} document(s).`
-            : '.'
-        }`,
-      });
+      if (reqModalMode === 'edit' && editingReq) {
+        await updateBarangayRequirement(
+          barangayId,
+          editingReq,
+          {
+            label: trimmedLabel,
+            description: trimmedDesc,
+            kind: reqDraftKind,
+            customFormId: reqDraftKind === 'custom_form' ? reqDraftCustomFormId : null,
+            assignToDocumentIds: reqDraftDocIds,
+          },
+          documents
+        );
+        await loadCatalog({ silent: true });
+        setReqModalMode(null);
+        setEditingReq(null);
+        setFeedback({
+          tone: 'success',
+          message: `Updated requirement "${trimmedLabel}" (${formatRequirementKindLabel(reqDraftKind)}).`,
+        });
+      } else {
+        await addBarangayRequirement(
+          barangayId,
+          {
+            label: trimmedLabel,
+            description: trimmedDesc,
+            kind: reqDraftKind,
+            customFormId: reqDraftKind === 'custom_form' ? reqDraftCustomFormId : null,
+            assignToDocumentIds: reqDraftDocIds,
+          },
+          documents
+        );
+        await loadCatalog({ silent: true });
+        setReqModalMode(null);
+        setFeedback({
+          tone: 'success',
+          message: `Added ${formatRequirementKindLabel(reqDraftKind).toLowerCase()} "${trimmedLabel}"${
+            reqDraftDocIds.length > 0
+              ? ` and assigned it to ${reqDraftDocIds.length} document(s).`
+              : '.'
+          }`,
+        });
+      }
     } catch (error) {
-      setReqModalError(toServiceError(error, 'Unable to add requirement.').message);
+      setReqModalError(toServiceError(error, 'Unable to save requirement.').message);
     } finally {
       setSavingReq(false);
     }
@@ -478,6 +593,13 @@ export default function AdminDocumentsCustomizationScreen() {
 
             {barangayId ? (
               <View className="flex-row flex-wrap items-center gap-2.5">
+                <Button
+                  label="Custom Form Builder"
+                  variant="outline"
+                  size="sm"
+                  icon="dynamic-form"
+                  onPress={() => router.push('/(admin)/forms')}
+                />
                 <Button
                   label="Add Requirement"
                   variant="outline"
@@ -750,7 +872,7 @@ export default function AdminDocumentsCustomizationScreen() {
               ) : (
                 <Card
                   title="Requirements &amp; Document Mapping"
-                  subtitle="Check which documents require each ID or supporting paper. Tap 'Add Requirement' to create new requirements like Mayor's Permit, Cedula, or Purok Endorsement."
+                  subtitle="Attach file uploads, requirement notes, or linked Custom Barangay Forms to any document. Tap Edit on any requirement to customize it for your barangay."
                   rightSlot={
                     <Button
                       label="Add Requirement"
@@ -764,93 +886,159 @@ export default function AdminDocumentsCustomizationScreen() {
                     <EmptyState
                       icon="checklist"
                       title="No requirements defined yet"
-                      description="Add your first requirement and check which documents need it."
+                      description="Add an attachment, requirement note, or linked custom form and tick which documents need it."
                       actionLabel="Add Requirement"
                       onAction={openAddRequirementModal}
                     />
                   ) : (
                     <View className="gap-3">
-                      {requirements.map((req) => (
-                        <View
-                          key={req.key}
-                          className="gap-3 rounded-xl border border-border bg-surface-muted p-4"
-                        >
-                          <View className="flex-row flex-wrap items-start justify-between gap-2">
-                            <View className="min-w-[200px] flex-1 gap-0.5">
-                              <View className="flex-row flex-wrap items-center gap-2">
-                                <Text className="text-sm font-bold text-ink">{req.label}</Text>
-                                {req.isCustom ? (
-                                  <View className="rounded-full bg-amber-100 px-2 py-0.5 dark:bg-amber-950">
-                                    <Text className="text-[10px] font-bold uppercase text-amber-800 dark:text-amber-300">
-                                      Barangay Custom
-                                    </Text>
-                                  </View>
-                                ) : null}
-                              </View>
-                              {req.description ? (
-                                <Text className="text-xs leading-5 text-ink-muted">
-                                  {req.description}
-                                </Text>
-                              ) : null}
-                            </View>
-
-                            {req.isCustom ? (
-                              <Button
-                                label="Remove"
-                                variant="danger"
-                                size="sm"
-                                icon="delete-outline"
-                                loading={busyKey === `del-req-${req.key}`}
-                                disabled={busyKey !== null}
-                                onPress={() => void handleDeleteCustomRequirement(req)}
-                              />
-                            ) : null}
-                          </View>
-
-                          <View className="gap-2 border-t border-border pt-2.5">
-                            <Text className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
-                              Required for:
-                            </Text>
-                            <View className="flex-row flex-wrap gap-2">
-                              {documents.map((doc) => {
-                                const checked = req.assignedDocumentIds.includes(doc.id);
-                                const cellKey = `matrix-${req.key}-${doc.id}`;
-                                const cellBusy = busyKey === cellKey;
-                                return (
-                                  <Pressable
-                                    key={doc.id}
-                                    onPress={() =>
-                                      void handleToggleMatrixRequirement(req, doc, !checked)
-                                    }
-                                    disabled={busyKey !== null}
-                                    accessibilityRole="checkbox"
-                                    accessibilityState={{ checked, disabled: busyKey !== null }}
-                                    className={`flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 ${
-                                      checked
-                                        ? 'border-primary bg-primary-50'
-                                        : 'border-border bg-surface'
+                      {requirements.map((req) => {
+                        const linkedFormName =
+                          req.kind === 'custom_form' && req.customFormId
+                            ? customFormTitleById.get(req.customFormId) ?? 'Custom Form'
+                            : null;
+                        return (
+                          <View
+                            key={req.key}
+                            className="gap-3 rounded-xl border border-border bg-surface-muted p-4"
+                          >
+                            <View className="flex-row flex-wrap items-start justify-between gap-2">
+                              <View className="min-w-[200px] flex-1 gap-1">
+                                <View className="flex-row flex-wrap items-center gap-2">
+                                  <Text className="text-base font-bold text-ink">{req.label}</Text>
+                                  <View
+                                    className={`flex-row items-center gap-1 rounded-full px-2.5 py-0.5 ${
+                                      req.kind === 'custom_form'
+                                        ? 'bg-primary-50'
+                                        : req.kind === 'note'
+                                          ? 'bg-emerald-100 dark:bg-emerald-950'
+                                          : 'bg-surface'
                                     }`}
-                                    style={cellBusy ? { opacity: 0.6 } : undefined}
                                   >
                                     <MaterialIcons
-                                      name={checked ? 'check-box' : 'check-box-outline-blank'}
-                                      size={17}
-                                      color={checked ? colors.primary : colors.inkSubtle}
+                                      name={
+                                        req.kind === 'custom_form'
+                                          ? 'dynamic-form'
+                                          : req.kind === 'note'
+                                            ? 'info-outline'
+                                            : 'attach-file'
+                                      }
+                                      size={13}
+                                      color={
+                                        req.kind === 'custom_form'
+                                          ? colors.primary
+                                          : req.kind === 'note'
+                                            ? colors.success
+                                            : colors.inkMuted
+                                      }
                                     />
                                     <Text
-                                      className={`text-xs font-semibold ${
-                                        checked ? 'text-primary' : 'text-ink-muted'
+                                      className={`text-[11px] font-bold ${
+                                        req.kind === 'custom_form'
+                                          ? 'text-primary'
+                                          : req.kind === 'note'
+                                            ? 'text-emerald-800 dark:text-emerald-300'
+                                            : 'text-ink-muted'
                                       }`}
                                     >
-                                      {doc.name}
+                                      {linkedFormName
+                                        ? `Form: ${linkedFormName}`
+                                        : formatRequirementKindLabel(req.kind)}
                                     </Text>
-                                  </Pressable>
-                                );
-                              })}
+                                  </View>
+                                  {req.isCustom ? (
+                                    <View className="rounded-full bg-amber-100 px-2 py-0.5 dark:bg-amber-950">
+                                      <Text className="text-[10px] font-bold uppercase text-amber-800 dark:text-amber-300">
+                                        Barangay Custom
+                                      </Text>
+                                    </View>
+                                  ) : null}
+                                </View>
+                                {req.description ? (
+                                  <Text className="text-xs leading-5 text-ink-muted">
+                                    {req.description}
+                                  </Text>
+                                ) : null}
+                              </View>
+
+                              <View className="flex-row flex-wrap items-center gap-2">
+                                {req.kind === 'custom_form' ? (
+                                  <Button
+                                    label="Open Form Builder"
+                                    variant="ghost"
+                                    size="sm"
+                                    icon="dynamic-form"
+                                    disabled={busyKey !== null}
+                                    onPress={() => router.push('/(admin)/forms')}
+                                  />
+                                ) : null}
+                                <Button
+                                  label="Edit"
+                                  variant="outline"
+                                  size="sm"
+                                  icon="edit"
+                                  disabled={busyKey !== null}
+                                  onPress={() => openEditRequirementModal(req)}
+                                />
+                                {req.isCustom ? (
+                                  <Button
+                                    label="Remove"
+                                    variant="danger"
+                                    size="sm"
+                                    icon="delete-outline"
+                                    loading={busyKey === `del-req-${req.key}`}
+                                    disabled={busyKey !== null}
+                                    onPress={() => void handleDeleteCustomRequirement(req)}
+                                  />
+                                ) : null}
+                              </View>
+                            </View>
+
+                            <View className="gap-2 border-t border-border pt-2.5">
+                              <Text className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+                                Required for:
+                              </Text>
+                              <View className="flex-row flex-wrap gap-2">
+                                {documents.map((doc) => {
+                                  const checked = req.assignedDocumentIds.includes(doc.id);
+                                  const cellKey = `matrix-${req.key}-${doc.id}`;
+                                  const cellBusy = busyKey === cellKey;
+                                  return (
+                                    <Pressable
+                                      key={doc.id}
+                                      onPress={() =>
+                                        void handleToggleMatrixRequirement(req, doc, !checked)
+                                      }
+                                      disabled={busyKey !== null}
+                                      accessibilityRole="checkbox"
+                                      accessibilityState={{ checked, disabled: busyKey !== null }}
+                                      className={`flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 ${
+                                        checked
+                                          ? 'border-primary bg-primary-50'
+                                          : 'border-border bg-surface'
+                                      }`}
+                                      style={cellBusy ? { opacity: 0.6 } : undefined}
+                                    >
+                                      <MaterialIcons
+                                        name={checked ? 'check-box' : 'check-box-outline-blank'}
+                                        size={17}
+                                        color={checked ? colors.primary : colors.inkSubtle}
+                                      />
+                                      <Text
+                                        className={`text-xs font-semibold ${
+                                          checked ? 'text-primary' : 'text-ink-muted'
+                                        }`}
+                                      >
+                                        {doc.name}
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
                             </View>
                           </View>
-                        </View>
-                      ))}
+                        );
+                      })}
                     </View>
                   )}
                 </Card>
@@ -1074,25 +1262,34 @@ export default function AdminDocumentsCustomizationScreen() {
         </ScrollView>
       </GlassModal>
 
-      {/* Add Custom Requirement Modal */}
+      {/* Add / Edit Barangay Requirement Modal */}
       <GlassModal
-        visible={reqModalOpen}
+        visible={reqModalMode !== null}
         onRequestClose={() => {
-          if (!savingReq) setReqModalOpen(false);
+          if (!savingReq) {
+            setReqModalMode(null);
+            setEditingReq(null);
+          }
         }}
-        maxWidth={500}
-        maxHeight="90%"
+        maxWidth={540}
+        maxHeight="92%"
       >
         <View className="flex-row items-center justify-between border-b border-border px-5 py-4">
           <View className="flex-1 gap-0.5 pr-2">
-            <Text className="text-base font-bold text-ink">Add Barangay Requirement</Text>
+            <Text className="text-base font-bold text-ink">
+              {reqModalMode === 'edit' ? 'Edit Barangay Requirement' : 'Add Barangay Requirement'}
+            </Text>
             <Text className="text-xs text-ink-muted">
-              Example: Mayor&apos;s Permit, Purok Endorsement, Senior Citizen ID.
+              Choose whether this requirement is a photo/file attachment, a requirement note, or a
+              linked custom barangay form.
             </Text>
           </View>
           <Pressable
             onPress={() => {
-              if (!savingReq) setReqModalOpen(false);
+              if (!savingReq) {
+                setReqModalMode(null);
+                setEditingReq(null);
+              }
             }}
             hitSlop={8}
           >
@@ -1102,12 +1299,160 @@ export default function AdminDocumentsCustomizationScreen() {
 
         <ScrollView showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
           <View className="gap-4 p-5">
+            {/* Step 1: Requirement Type Picker */}
+            <View className="gap-2">
+              <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
+                Requirement Type *
+              </Text>
+              <View className="gap-2">
+                {REQUIREMENT_KIND_OPTIONS.map((opt) => {
+                  const selected = reqDraftKind === opt.kind;
+                  return (
+                    <Pressable
+                      key={opt.kind}
+                      disabled={savingReq}
+                      onPress={() => {
+                        setReqDraftKind(opt.kind);
+                        setReqModalError(null);
+                        if (opt.kind === 'custom_form' && !reqDraftCustomFormId && customForms[0]) {
+                          setReqDraftCustomFormId(customForms[0].id);
+                          if (!reqDraftLabel.trim()) {
+                            setReqDraftLabel(customForms[0].title);
+                          }
+                        }
+                      }}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      className={`flex-row items-start gap-3 rounded-xl border-2 p-3 ${
+                        selected
+                          ? 'border-primary bg-primary-50'
+                          : 'border-border bg-surface-muted'
+                      }`}
+                    >
+                      <MaterialIcons
+                        name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                        size={20}
+                        color={selected ? colors.primary : colors.inkSubtle}
+                        style={{ marginTop: 2 }}
+                      />
+                      <MaterialIcons
+                        name={opt.icon}
+                        size={20}
+                        color={selected ? colors.primary : colors.inkMuted}
+                        style={{ marginTop: 2 }}
+                      />
+                      <View className="flex-1 gap-0.5">
+                        <Text
+                          className={`text-sm font-bold ${selected ? 'text-primary' : 'text-ink'}`}
+                        >
+                          {opt.title}
+                        </Text>
+                        <Text className="text-xs leading-4 text-ink-muted">{opt.description}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Linked Custom Form Selector when kind === 'custom_form' */}
+            {reqDraftKind === 'custom_form' ? (
+              <View className="gap-2.5 rounded-xl border border-primary-200 bg-primary-50/50 p-3.5 dark:border-primary-800 dark:bg-primary-950/30">
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text className="text-xs font-bold uppercase tracking-wider text-primary">
+                    Select Custom Form (Exclusive to Your Barangay) *
+                  </Text>
+                </View>
+
+                {customForms.length === 0 ? (
+                  <View className="gap-2.5">
+                    <Text className="text-xs leading-5 text-ink-muted">
+                      You have not created any custom forms for your barangay yet. Create one first
+                      in the drag-and-drop Custom Form Builder.
+                    </Text>
+                    <Button
+                      label="Open Custom Form Builder"
+                      icon="dynamic-form"
+                      variant="primary"
+                      size="sm"
+                      onPress={() => {
+                        setReqModalMode(null);
+                        setEditingReq(null);
+                        router.push('/(admin)/forms');
+                      }}
+                    />
+                  </View>
+                ) : (
+                  <View className="gap-2">
+                    {customForms.map((form) => {
+                      const selected = reqDraftCustomFormId === form.id;
+                      const qCount = form.fields.filter((f) => f.type !== 'section_header').length;
+                      return (
+                        <Pressable
+                          key={form.id}
+                          disabled={savingReq}
+                          onPress={() => {
+                            setReqDraftCustomFormId(form.id);
+                            setReqModalError(null);
+                            if (!reqDraftLabel.trim() || reqModalMode === 'create') {
+                              setReqDraftLabel(form.title);
+                            }
+                            if (!reqDraftDescription.trim() && form.description) {
+                              setReqDraftDescription(form.description);
+                            }
+                          }}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected }}
+                          className={`flex-row items-center gap-2.5 rounded-xl border px-3 py-2.5 ${
+                            selected
+                              ? 'border-primary bg-surface'
+                              : 'border-border bg-surface-muted'
+                          }`}
+                        >
+                          <MaterialIcons
+                            name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                            size={19}
+                            color={selected ? colors.primary : colors.inkSubtle}
+                          />
+                          <View className="flex-1">
+                            <Text className="text-sm font-bold text-ink">{form.title}</Text>
+                            <Text className="text-[11px] text-ink-muted">
+                              {qCount} {qCount === 1 ? 'question' : 'questions'} ·{' '}
+                              {form.is_active ? 'Active' : 'Draft (Paused)'}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+
+                    <Button
+                      label="Create Another Form in Builder"
+                      icon="add"
+                      variant="outline"
+                      size="sm"
+                      onPress={() => {
+                        setReqModalMode(null);
+                        setEditingReq(null);
+                        router.push('/(admin)/forms');
+                      }}
+                    />
+                  </View>
+                )}
+              </View>
+            ) : null}
+
             <View className="gap-1.5">
               <Text className="text-xs font-semibold text-ink">Requirement Name *</Text>
               <TextInput
-                value={newReqLabel}
-                onChangeText={setNewReqLabel}
-                placeholder="e.g. Mayor's Permit"
+                value={reqDraftLabel}
+                onChangeText={setReqDraftLabel}
+                placeholder={
+                  reqDraftKind === 'note'
+                    ? 'e.g. Bring Original Cedula on Pickup'
+                    : reqDraftKind === 'custom_form'
+                      ? 'e.g. Business Permit Application Form'
+                      : "e.g. Mayor's Permit"
+                }
                 placeholderTextColor={colors.inkSubtle}
                 maxLength={120}
                 editable={!savingReq}
@@ -1117,33 +1462,41 @@ export default function AdminDocumentsCustomizationScreen() {
 
             <View className="gap-1.5">
               <Text className="text-xs font-semibold text-ink">
-                Simple Instructions for Residents (optional)
+                {reqDraftKind === 'note'
+                  ? 'Note / Reminder Message for Residents *'
+                  : 'Simple Instructions for Residents (optional)'}
               </Text>
               <TextInput
-                value={newReqDescription}
-                onChangeText={setNewReqDescription}
-                placeholder="e.g. Take a clear photo of your latest City or Municipal Mayor's Permit."
+                value={reqDraftDescription}
+                onChangeText={setReqDraftDescription}
+                placeholder={
+                  reqDraftKind === 'note'
+                    ? 'e.g. Please bring your original Community Tax Certificate (Cedula) when claiming at the Barangay Hall.'
+                    : reqDraftKind === 'custom_form'
+                      ? 'e.g. Fill out these short details so we can prepare your clearance faster.'
+                      : "e.g. Take a clear photo of your latest City or Municipal Mayor's Permit."
+                }
                 placeholderTextColor={colors.inkSubtle}
                 multiline
-                numberOfLines={2}
+                numberOfLines={3}
                 maxLength={400}
                 editable={!savingReq}
-                className="min-h-[68px] rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5 text-sm text-ink"
+                className="min-h-[76px] rounded-xl border border-border-strong bg-surface-input px-3.5 py-2.5 text-sm text-ink"
                 textAlignVertical="top"
               />
             </View>
 
             <View className="gap-2 rounded-xl border border-border bg-surface-muted p-3.5">
               <Text className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
-                Require This For ({newReqDocIds.length} selected)
+                Require This For ({reqDraftDocIds.length} selected)
               </Text>
               <View className="flex-row flex-wrap gap-2">
                 {documents.map((doc) => {
-                  const checked = newReqDocIds.includes(doc.id);
+                  const checked = reqDraftDocIds.includes(doc.id);
                   return (
                     <Pressable
                       key={doc.id}
-                      onPress={() => toggleNewReqDocId(doc.id)}
+                      onPress={() => toggleReqDraftDocId(doc.id)}
                       disabled={savingReq}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked }}
@@ -1179,15 +1532,18 @@ export default function AdminDocumentsCustomizationScreen() {
                 variant="outline"
                 size="sm"
                 disabled={savingReq}
-                onPress={() => setReqModalOpen(false)}
+                onPress={() => {
+                  setReqModalMode(null);
+                  setEditingReq(null);
+                }}
               />
               <Button
-                label="Add Requirement"
+                label={reqModalMode === 'edit' ? 'Save Requirement' : 'Add Requirement'}
                 variant="primary"
                 size="sm"
-                icon="add"
+                icon={reqModalMode === 'edit' ? 'save' : 'add'}
                 loading={savingReq}
-                onPress={() => void handleSaveNewRequirement()}
+                onPress={() => void handleSaveRequirementModal()}
               />
             </View>
           </View>

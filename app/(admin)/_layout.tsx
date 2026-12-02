@@ -25,10 +25,12 @@ interface NavItem {
   href:
     | '/(admin)'
     | '/(admin)/documents'
+    | '/(admin)/forms'
     | '/(admin)/scanner'
     | '/(admin)/analytics'
     | '/(admin)/audit'
     | '/(admin)/barangay';
+  showInMobileBar?: boolean;
   isActive: (pathname: string) => boolean;
 }
 
@@ -38,6 +40,7 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Queue',
     icon: 'inbox',
     href: '/(admin)',
+    showInMobileBar: true,
     isActive: (pathname) =>
       pathname === '/' || pathname === '/(admin)' || pathname.startsWith('/requests/'),
   },
@@ -46,13 +49,23 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Docs',
     icon: 'description',
     href: '/(admin)/documents',
+    showInMobileBar: true,
     isActive: (pathname) => pathname.startsWith('/documents'),
+  },
+  {
+    label: 'Custom Forms',
+    shortLabel: 'Forms',
+    icon: 'dynamic-form',
+    href: '/(admin)/forms',
+    showInMobileBar: false,
+    isActive: (pathname) => pathname.startsWith('/forms'),
   },
   {
     label: 'QR Pickup Scanner',
     shortLabel: 'Scan',
     icon: 'qr-code-scanner',
     href: '/(admin)/scanner',
+    showInMobileBar: true,
     isActive: (pathname) => pathname.startsWith('/scanner'),
   },
   {
@@ -60,6 +73,7 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Stats',
     icon: 'bar-chart',
     href: '/(admin)/analytics',
+    showInMobileBar: true,
     isActive: (pathname) => pathname.startsWith('/analytics'),
   },
   {
@@ -67,6 +81,7 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Audit',
     icon: 'history',
     href: '/(admin)/audit',
+    showInMobileBar: true,
     isActive: (pathname) => pathname.startsWith('/audit'),
   },
   {
@@ -74,9 +89,12 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: 'Office',
     icon: 'account-balance',
     href: '/(admin)/barangay',
+    showInMobileBar: true,
     isActive: (pathname) => pathname.startsWith('/barangay'),
   },
 ];
+
+const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.showInMobileBar !== false);
 
 /**
  * Barangay Admin Web Portal layout.
@@ -312,11 +330,14 @@ export default function AdminLayout() {
       <FloatingPillNavBar
         maxWidth={540}
         blurTarget={portalContentRef}
-        items={NAV_ITEMS.map((item) => ({
+        items={MOBILE_NAV_ITEMS.map((item) => ({
           key: item.href,
           label: item.shortLabel,
           icon: item.icon,
-          active: item.isActive(pathname),
+          active:
+            item.href === '/(admin)/documents'
+              ? item.isActive(pathname) || pathname.startsWith('/forms')
+              : item.isActive(pathname),
           onPress: () => router.replace(item.href),
         }))}
       />

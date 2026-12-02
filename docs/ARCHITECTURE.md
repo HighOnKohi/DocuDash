@@ -41,6 +41,7 @@ Fourteen focused modules isolate all Supabase SDK, PSGC, Cloudflare Turnstile, n
 - `services/botProtectionService.ts` — Cloudflare Turnstile verification (`POST /api/bot-challenge`) and native hosted Turnstile session launcher via `expo-web-browser`.
 - `services/barangayService.ts` — Barangay catalog lookup/auto-assignment (`assign_my_barangay`), office settings & Google Maps link builder/opener, staff GCash QR uploads (`barangay-assets`), Realtime barangay subscription, and public Barangay Admin onboarding applications (`POST /api/request-barangay-admin`).
 - `services/barangayCatalogService.ts` — Per-barangay document & requirement customization: merges App Manager default `document_types` with `barangay_document_configs` overrides and barangay-exclusive custom `document_types`, manages `barangay_requirements` and requirement-to-document checkbox mappings, and subscribes to live catalog updates.
+- `services/customFormService.ts` — Barangay-exclusive custom request forms CRUD (`barangay_custom_forms`), starter templates, field palette definitions, placement matching (`after_document`, `extra_step`, `before_submit`, `replace_form`), resident answer validation, immutable snapshot builders, and live Realtime updates.
 - `services/locationService.ts` — PSGC Philippine geographic hierarchy API client (Regions, Provinces, Cities/Municipalities, Barangays).
 - `services/requestService.ts` — Document types catalog, request CRUD, disambiguated PostgREST joins, staff workflow transitions, payment option/GCash proof/verification RPCs, `/api` callers, and multi-table Realtime subscriptions.
 - `services/storageService.ts` — Path-scoped private uploads (`{user_id}/{request_id}/{unique-filename}` with `upsert: false`) for requirements and `payment-proof-*` receipts, client MIME/size checks (5 MiB), automatic orphan cleanup, and 60-second signed URLs with `attachment_viewed` audit logging.
@@ -51,8 +52,8 @@ Fourteen focused modules isolate all Supabase SDK, PSGC, Cloudflare Turnstile, n
 - `services/managerService.ts` — Exclusive App Manager dashboard query, default document type creation/editing, management actions (`GET / POST /api/app-manager`), and multi-table Realtime live-update subscription.
 
 ### Layer 3 — Database & Storage Security (`supabase/migrations/`)
-The database is the authoritative security boundary across migrations `001_schema.sql` through `010_barangay_document_customization.sql`:
-- RLS enabled on all 12 `public` tables (`profiles`, `document_types`, `barangay_document_configs`, `barangay_requirements`, `pickup_slots`, `requests`, `request_attachments`, `audit_logs`, `barangays`, `barangay_admin_requests`, `user_push_tokens`, `deleted_account_records`) plus `storage.objects`.
+The database is the authoritative security boundary across migrations `001_schema.sql` through `011_barangay_custom_forms.sql`:
+- RLS enabled on all 13 `public` tables (`profiles`, `document_types`, `barangay_document_configs`, `barangay_requirements`, `barangay_custom_forms`, `pickup_slots`, `requests`, `request_attachments`, `audit_logs`, `barangays`, `barangay_admin_requests`, `user_push_tokens`, `deleted_account_records`) plus `storage.objects`.
 - `private` schema holds trigger functions and helpers (`add_business_days`, `resolve_audit_log_barangay`, `snapshot_request_resident`, etc.) so PostgREST never exposes them as RPCs.
 - Business invariants (per-barangay document availability/fees/processing days, automatic business-day `estimated_pickup_date` and `required_docs_snapshot`, workflow transitions, payment verification, QR generation, deleted-account record retention with attachment erasure, OAuth deferred onboarding, barangay-exclusive append-only audit trail, timestamp integrity, separation of duties) are enforced directly in PostgreSQL triggers and `SECURITY DEFINER` RPCs with pinned `search_path = ''`.
 
@@ -77,7 +78,7 @@ flowchart TD
   Auth -- "Signed out" --> Pub["Stack.Protected: (auth)\n/ (Welcome) · /login · /register · /barangay-admin-request"]
   Auth -- "Verified App Manager" --> Mgr["Stack.Protected: (manager)\nOverview · Users · Barangays · Analytics · Audit · System"]
   Auth -- "resident" --> Res["Stack.Protected: (resident)/(tabs)\nDashboard · New Request (5-Step Wizard + Camera + Est. Pickup) · Profile\n+ request/[id] tracker"]
-  Auth -- "staff / admin" --> Adm["Stack.Protected: (admin)\nQueue · Documents · Scanner · Analytics · Audit · Office\n+ requests/[id]"]
+  Auth -- "staff / admin" --> Adm["Stack.Protected: (admin)\nQueue · Documents · Custom Forms · Scanner · Analytics · Audit · Office\n+ requests/[id]"]
 ```
 
 - `/auth-callback` and `/reset-password` sit outside `<Stack.Protected>` groups so OAuth redirects and cross-device recovery deep links resolve cleanly before session promotion.

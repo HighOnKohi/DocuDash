@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { CustomFormRenderer } from '@/components/CustomFormRenderer';
 import { FLOATING_NAV_CLEARANCE } from '@/components/FloatingPillNavBar';
 import { GcashPaymentDetails } from '@/components/GcashPaymentDetails';
 import {
@@ -45,6 +46,16 @@ import {
   subscribeToBarangayCatalog,
 } from '@/services/barangayCatalogService';
 import { getBarangayById, openBarangayHallInMaps } from '@/services/barangayService';
+import {
+  buildCustomFormSubmission,
+  deriveFallbackPurposeFromSubmissions,
+  getMatchingCustomFormsForDocument,
+  listActiveCustomFormsForResident,
+  subscribeToBarangayCustomForms,
+  validateCustomFormAnswers,
+  type CustomFormAnswersMap,
+  type CustomFormAnswerValue,
+} from '@/services/customFormService';
 import { createRequest, submitGcashPayment } from '@/services/requestService';
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
@@ -56,6 +67,7 @@ import {
 import { ServiceError, toServiceError } from '@/services/supabase';
 import type {
   Barangay,
+  BarangayCustomForm,
   EffectiveDocumentType,
   PaymentMethod,
   PaymentTiming,
@@ -79,13 +91,31 @@ const PURPOSE_SUGGESTIONS = [
   'Business permit application / renewal',
 ];
 
-const REQUEST_STEPS: readonly StepProgressItem[] = [
-  { key: 'document', label: 'Choose Document', shortLabel: 'Document' },
-  { key: 'purpose', label: 'State Purpose', shortLabel: 'Purpose' },
-  { key: 'requirements', label: 'Upload Requirements', shortLabel: 'Requirements' },
-  { key: 'payment', label: 'Payment Option', shortLabel: 'Payment' },
-  { key: 'review', label: 'Pickup Date & Review', shortLabel: 'Review' },
-];
+type WizardStep =
+  | { kind: 'document'; key: string; label: string; shortLabel: string }
+  | { kind: 'purpose'; key: string; label: string; shortLabel: string }
+  | { kind: 'requirements'; key: string; label: string; shortLabel: string }
+  | { kind: 'payment'; key: string; label: string; shortLabel: string }
+  | {
+      kind: 'custom_form';
+      key: string;
+      label: string;
+      shortLabel: string;
+      form: BarangayCustomForm;
+    }
+  | { kind: 'review'; key: string; label: string; shortLabel: string };
+
+function toCustomFormWizardStep(form: BarangayCustomForm): WizardStep {
+  const trimmed = form.title.trim();
+  const shortLabel = trimmed.length > 16 ? `${trimmed.slice(0, 15).trim()}…` : trimmed;
+  return {
+    kind: 'custom_form',
+    key: `custom-${form.id}`,
+    label: trimmed,
+    shortLabel,
+    form,
+  };
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -125,12 +155,17 @@ export default function NewRequestScreen() {
 
   const [barangay, setBarangay] = useState<Barangay | null>(null);
   const [documentTypes, setDocumentTypes] = useState<EffectiveDocumentType[]>([]);
+  const [customForms, setCustomForms] = useState<BarangayCustomForm[]>([]);
+  const [customAnswersByForm, setCustomAnswersByForm] = useState<
+    Record<string, CustomFormAnswersMap>
+  >({});
   const [loadingData, setLoadingData] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedDocTypeId, setSelectedDocTypeId] = useState<string | null>(null);
   const [purpose, setPurpose] = useState('');
   const [uploads, setUploads] = useState<Record<string, SelectedUpload>>({});
+  const [acknowledgedNotes, setAcknowledgedNotes] = useState<Record<string, boolean>>({});
 
   // In-page camera target: either a requirement `key`, `'payment_proof'`, or `null`.
   const [activeCameraTarget, setActiveCameraTarget] = useState<string | null>(null);
@@ -146,8 +181,12 @@ export default function NewRequestScreen() {
 
   const fetchDocuments = useCallback(async () => {
     try {
-      const types = await listAvailableDocumentsForResident(barangayId);
+      const [types, activeForms] = await Promise.all([
+        listAvailableDocumentsForResident(barangayId),
+        listActiveCustomFormsForResident(barangayId),
+      ]);
       setDocumentTypes(types);
+      setCustomForms(activeForms);
       setSelectedDocTypeId((current) =>
         current && types.some((t) => t.id === current) ? current : (types[0]?.id ?? null)
       );
@@ -167,10 +206,14 @@ export default function NewRequestScreen() {
 
   useEffect(() => {
     let active = true;
-    void listAvailableDocumentsForResident(barangayId)
-      .then((types) => {
+    void Promise.all([
+      listAvailableDocumentsForResident(barangayId),
+      listActiveCustomFormsForResident(barangayId),
+    ])
+      .then(([types, activeForms]) => {
         if (!active) return;
         setDocumentTypes(types);
+        setCustomForms(activeForms);
         setSelectedDocTypeId((current) =>
           current && types.some((t) => t.id === current) ? current : (types[0]?.id ?? null)
         );
@@ -189,10 +232,16 @@ export default function NewRequestScreen() {
   }, [barangayId]);
 
   useEffect(() => {
-    const unsubscribe = subscribeToBarangayCatalog(barangayId, () => {
+    const unsubCatalog = subscribeToBarangayCatalog(barangayId, () => {
       void fetchDocuments();
     });
-    return unsubscribe;
+    const unsubForms = subscribeToBarangayCustomForms(barangayId, () => {
+      void fetchDocuments();
+    });
+    return () => {
+      unsubCatalog();
+      unsubForms();
+    };
   }, [barangayId, fetchDocuments]);
 
   useEffect(() => {
@@ -219,6 +268,121 @@ export default function NewRequestScreen() {
     [selectedDocType]
   );
 
+  const matchedForms = useMemo(
+    () => getMatchingCustomFormsForDocument(customForms, selectedDocType),
+    [customForms, selectedDocType]
+  );
+
+  const customFormById = useMemo(() => {
+    const map = new Map<string, BarangayCustomForm>();
+    for (const f of customForms) {
+      map.set(f.id, f);
+    }
+    return map;
+  }, [customForms]);
+
+  const wizardSteps = useMemo<WizardStep[]>(() => {
+    const steps: WizardStep[] = [
+      { kind: 'document', key: 'document', label: 'Choose Document', shortLabel: 'Document' },
+    ];
+
+    if (matchedForms.replacingForm) {
+      steps.push(toCustomFormWizardStep(matchedForms.replacingForm));
+      if (matchedForms.replacingForm.include_standard_requirements) {
+        steps.push({
+          kind: 'requirements',
+          key: 'requirements',
+          label: 'Upload Requirements',
+          shortLabel: 'Requirements',
+        });
+      }
+      if (!selectedDocType || selectedDocType.fee > 0) {
+        steps.push({
+          kind: 'payment',
+          key: 'payment',
+          label: 'Payment Option',
+          shortLabel: 'Payment',
+        });
+      }
+      steps.push({
+        kind: 'review',
+        key: 'review',
+        label: 'Pickup Date & Review',
+        shortLabel: 'Review',
+      });
+      return steps;
+    }
+
+    for (const form of matchedForms.afterDocumentForms) {
+      steps.push(toCustomFormWizardStep(form));
+    }
+
+    steps.push({ kind: 'purpose', key: 'purpose', label: 'State Purpose', shortLabel: 'Purpose' });
+
+    for (const form of matchedForms.afterPurposeForms) {
+      steps.push(toCustomFormWizardStep(form));
+    }
+
+    steps.push({
+      kind: 'requirements',
+      key: 'requirements',
+      label: 'Upload Requirements',
+      shortLabel: 'Requirements',
+    });
+
+    for (const form of matchedForms.afterRequirementsForms) {
+      steps.push(toCustomFormWizardStep(form));
+    }
+
+    steps.push({
+      kind: 'payment',
+      key: 'payment',
+      label: 'Payment Option',
+      shortLabel: 'Payment',
+    });
+
+    for (const form of matchedForms.beforeReviewStepForms) {
+      steps.push(toCustomFormWizardStep(form));
+    }
+
+    steps.push({
+      kind: 'review',
+      key: 'review',
+      label: 'Pickup Date & Review',
+      shortLabel: 'Review',
+    });
+
+    return steps;
+  }, [matchedForms, selectedDocType]);
+
+  const progressItems = useMemo<StepProgressItem[]>(
+    () =>
+      wizardSteps.map((s) => ({
+        key: s.key,
+        label: s.label,
+        shortLabel: s.shortLabel,
+      })),
+    [wizardSteps]
+  );
+
+  const safeStepIndex = Math.min(currentStep, Math.max(wizardSteps.length - 1, 0));
+  const activeStep = wizardSteps[safeStepIndex] ?? wizardSteps[0]!;
+
+  function handleChangeCustomAnswer(
+    formId: string,
+    fieldId: string,
+    value: CustomFormAnswerValue
+  ) {
+    setCustomAnswersByForm((prev) => ({
+      ...prev,
+      [formId]: {
+        ...(prev[formId] ?? {}),
+        [fieldId]: value,
+      },
+    }));
+    if (formError) setFormError(null);
+  }
+
   function handleSelectDocType(id: string) {
     if (id === selectedDocTypeId) return;
     setSelectedDocTypeId(id);
@@ -240,14 +404,17 @@ export default function NewRequestScreen() {
   }
 
   function validateStep(stepIndex: number): string | null {
-    if (stepIndex === 0) {
+    const stepDef = wizardSteps[stepIndex];
+    if (!stepDef) return null;
+
+    if (stepDef.kind === 'document') {
       if (!selectedDocType) {
         return 'Please choose the document you need before continuing.';
       }
       return null;
     }
 
-    if (stepIndex === 1) {
+    if (stepDef.kind === 'purpose') {
       const trimmedPurpose = purpose.trim();
       if (trimmedPurpose.length < 3 || trimmedPurpose.length > 500) {
         return 'Please write or tap why you need this document (at least 3 characters).';
@@ -255,16 +422,34 @@ export default function NewRequestScreen() {
       return null;
     }
 
-    if (stepIndex === 2) {
+    if (stepDef.kind === 'requirements') {
       const requiredDocs = selectedDocType?.requiredDocs ?? [];
-      const missingDocs = requiredDocs.filter((doc) => !uploads[doc.key]);
-      if (missingDocs.length > 0) {
-        return `Please take a photo or attach: ${missingDocs.map((d) => d.label).join(', ')}.`;
+      for (const spec of requiredDocs) {
+        if (spec.kind === 'note') {
+          if (!acknowledgedNotes[spec.key]) {
+            return `Please read "${spec.label}" and tap "I Understand / Noted" to continue.`;
+          }
+          continue;
+        }
+        if (spec.kind === 'custom_form') {
+          const linked = spec.customFormId ? customFormById.get(spec.customFormId) : null;
+          if (
+            linked &&
+            matchedForms.inlineRequirementForms.some((f) => f.id === linked.id)
+          ) {
+            const err = validateCustomFormAnswers(linked, customAnswersByForm[linked.id] ?? {});
+            if (err) return `${linked.title}: ${err}`;
+          }
+          continue;
+        }
+        if (!uploads[spec.key]) {
+          return `Please take a photo or attach: ${spec.label}.`;
+        }
       }
       return null;
     }
 
-    if (stepIndex === 3) {
+    if (stepDef.kind === 'payment') {
       const isPayingGcashNow =
         Boolean(selectedDocType && selectedDocType.fee > 0) &&
         paymentMethod === 'gcash' &&
@@ -282,6 +467,24 @@ export default function NewRequestScreen() {
       return null;
     }
 
+    if (stepDef.kind === 'custom_form') {
+      return validateCustomFormAnswers(
+        stepDef.form,
+        customAnswersByForm[stepDef.form.id] ?? {}
+      );
+    }
+
+    if (stepDef.kind === 'review') {
+      for (const inlineForm of matchedForms.beforeSubmitInlineForms) {
+        const err = validateCustomFormAnswers(
+          inlineForm,
+          customAnswersByForm[inlineForm.id] ?? {}
+        );
+        if (err) return err;
+      }
+      return null;
+    }
+
     return null;
   }
 
@@ -290,9 +493,9 @@ export default function NewRequestScreen() {
   }
 
   function goToStep(targetIndex: number) {
-    const clamped = Math.min(Math.max(targetIndex, 0), REQUEST_STEPS.length - 1);
-    if (clamped > currentStep) {
-      for (let i = currentStep; i < clamped; i += 1) {
+    const clamped = Math.min(Math.max(targetIndex, 0), wizardSteps.length - 1);
+    if (clamped > safeStepIndex) {
+      for (let i = safeStepIndex; i < clamped; i += 1) {
         const err = validateStep(i);
         if (err) {
           setCurrentStep(i);
@@ -310,17 +513,17 @@ export default function NewRequestScreen() {
   }
 
   function handleNextStep() {
-    const err = validateStep(currentStep);
+    const err = validateStep(safeStepIndex);
     if (err) {
       setFormError(err);
       return;
     }
-    goToStep(currentStep + 1);
+    goToStep(safeStepIndex + 1);
   }
 
   function handlePrevStep() {
-    if (currentStep > 0) {
-      goToStep(currentStep - 1);
+    if (safeStepIndex > 0) {
+      goToStep(safeStepIndex - 1);
     }
   }
 
@@ -445,7 +648,7 @@ export default function NewRequestScreen() {
   async function handleSubmit() {
     setFormError(null);
 
-    for (let i = 0; i <= 3; i += 1) {
+    for (let i = 0; i < wizardSteps.length; i += 1) {
       const err = validateStep(i);
       if (err) {
         setCurrentStep(i);
@@ -457,8 +660,39 @@ export default function NewRequestScreen() {
 
     if (!selectedDocType) return;
 
-    const trimmedPurpose = purpose.trim();
-    const requiredDocs = selectedDocType.requiredDocs ?? [];
+    const includesPurposeStep = wizardSteps.some((s) => s.kind === 'purpose');
+    const includesRequirementsStep = wizardSteps.some((s) => s.kind === 'requirements');
+    const customStepForms = wizardSteps
+      .filter((s): s is Extract<WizardStep, { kind: 'custom_form' }> => s.kind === 'custom_form')
+      .map((s) => s.form);
+    const seenFormIds = new Set<string>();
+    const allApplicableForms: BarangayCustomForm[] = [];
+    for (const f of [
+      ...customStepForms,
+      ...(includesRequirementsStep ? matchedForms.inlineRequirementForms : []),
+      ...matchedForms.beforeSubmitInlineForms,
+    ]) {
+      if (!seenFormIds.has(f.id)) {
+        seenFormIds.add(f.id);
+        allApplicableForms.push(f);
+      }
+    }
+    const customFormResponses = allApplicableForms.map((form) =>
+      buildCustomFormSubmission(form, customAnswersByForm[form.id] ?? {})
+    );
+
+    const effectivePurpose = includesPurposeStep
+      ? purpose.trim()
+      : deriveFallbackPurposeFromSubmissions(
+          customFormResponses,
+          matchedForms.replacingForm?.title ?? selectedDocType.name
+        );
+
+    const attachmentRequiredDocs = includesRequirementsStep
+      ? (selectedDocType.requiredDocs ?? []).filter(
+          (spec) => spec.kind !== 'note' && spec.kind !== 'custom_form'
+        )
+      : [];
     const isPayingGcashNow =
       selectedDocType.fee > 0 && paymentMethod === 'gcash' && paymentTiming === 'pay_now';
 
@@ -469,20 +703,23 @@ export default function NewRequestScreen() {
       setSubmitProgress('Sending your request to the barangay...');
       const created = await createRequest({
         documentTypeId: selectedDocType.id,
-        purpose: trimmedPurpose,
+        purpose: effectivePurpose,
         paymentMethod: selectedDocType.fee > 0 ? paymentMethod : 'cash',
         paymentTiming:
           selectedDocType.fee > 0 && paymentMethod === 'gcash' ? paymentTiming : 'pay_on_pickup',
+        customFormResponses,
       });
       createdId = created.id;
 
-      for (let i = 0; i < requiredDocs.length; i += 1) {
-        const spec = requiredDocs[i];
+      for (let i = 0; i < attachmentRequiredDocs.length; i += 1) {
+        const spec = attachmentRequiredDocs[i];
         if (!spec) continue;
         const picked = uploads[spec.key];
         if (!picked) continue;
 
-        setSubmitProgress(`Uploading ${spec.label} (${i + 1} of ${requiredDocs.length})...`);
+        setSubmitProgress(
+          `Uploading ${spec.label} (${i + 1} of ${attachmentRequiredDocs.length})...`
+        );
         const fileBody = await readUploadBody(picked);
         await uploadRequirementAttachment({
           requestId: created.id,
@@ -507,6 +744,8 @@ export default function NewRequestScreen() {
 
       setPurpose('');
       setUploads({});
+      setAcknowledgedNotes({});
+      setCustomAnswersByForm({});
       setGcashRef('');
       setPaymentProof(null);
       setActiveCameraTarget(null);
@@ -536,10 +775,15 @@ export default function NewRequestScreen() {
     }
   }
 
-  const requiredCount = selectedDocType?.requiredDocs.length ?? 0;
-  const uploadedCount = selectedDocType
-    ? selectedDocType.requiredDocs.filter((spec) => Boolean(uploads[spec.key])).length
-    : 0;
+  const attachmentSpecs = useMemo(
+    () =>
+      (selectedDocType?.requiredDocs ?? []).filter(
+        (spec) => spec.kind !== 'note' && spec.kind !== 'custom_form'
+      ),
+    [selectedDocType]
+  );
+  const requiredCount = attachmentSpecs.length;
+  const uploadedCount = attachmentSpecs.filter((spec) => Boolean(uploads[spec.key])).length;
 
   const barangayDisplayName = barangay?.name ?? profile?.barangay_name ?? 'Your Barangay';
 
@@ -606,6 +850,26 @@ export default function NewRequestScreen() {
                       {doc.requiredDocs.length === 1 ? 'requirement' : 'requirements'}
                     </Text>
                   </View>
+                  {(() => {
+                    const docMatches = getMatchingCustomFormsForDocument(customForms, doc);
+                    const totalCustom =
+                      (docMatches.replacingForm ? 1 : 0) +
+                      docMatches.inlineRequirementForms.length +
+                      docMatches.afterDocumentForms.length +
+                      docMatches.afterPurposeForms.length +
+                      docMatches.afterRequirementsForms.length +
+                      docMatches.beforeReviewStepForms.length +
+                      docMatches.beforeSubmitInlineForms.length;
+                    if (totalCustom === 0) return null;
+                    return (
+                      <View className="flex-row items-center gap-1 rounded-full border border-primary-200 bg-primary-50 px-2.5 py-1">
+                        <MaterialIcons name="dynamic-form" size={14} color={colors.primary} />
+                        <Text className="text-xs font-bold text-primary">
+                          {docMatches.replacingForm ? 'Custom barangay form' : 'Includes extra form'}
+                        </Text>
+                      </View>
+                    );
+                  })()}
                 </View>
               </Pressable>
             );
@@ -617,7 +881,7 @@ export default function NewRequestScreen() {
 
   const step2Card = (
     <Card
-      title="Step 2: State Purpose"
+      title={`Step ${safeStepIndex + 1}: State Purpose`}
       subtitle="Tell the barangay office where you will use this document, or tap a common reason below."
     >
       <View className="gap-3.5">
@@ -671,17 +935,220 @@ export default function NewRequestScreen() {
 
   const step3Card = selectedDocType ? (
         <Card
-          title="Step 3: Upload Requirements"
-          subtitle="Use your camera right here to take a clear photo, or choose a file from your device."
+          title={`Step ${safeStepIndex + 1}: Complete Requirements`}
+          subtitle="Complete each numbered item below — take photos of IDs, read barangay notes, or fill out any attached form."
         >
           <View className="gap-4">
             {selectedDocType.requiredDocs.length === 0 ? (
               <Banner
                 tone="success"
-                message="No extra IDs or documents need to be uploaded for this request."
+                message="No extra requirements are needed for this document."
               />
             ) : (
               selectedDocType.requiredDocs.map((spec, index) => {
+                // 1) Requirement Note / Reminder (no file upload needed)
+                if (spec.kind === 'note') {
+                  const isNoted = Boolean(acknowledgedNotes[spec.key]);
+                  return (
+                    <View
+                      key={spec.key}
+                      className="gap-3 rounded-2xl border-2 p-4"
+                      style={{
+                        borderColor: isNoted ? colors.success + '88' : colors.primary + '55',
+                        backgroundColor: isDark
+                          ? 'rgba(59, 106, 230, 0.10)'
+                          : 'rgba(238, 242, 255, 0.72)',
+                      }}
+                    >
+                      <View className="flex-row items-start justify-between gap-2.5">
+                        <View className="flex-1 gap-1">
+                          <View className="flex-row items-center gap-2">
+                            <View
+                              className={`h-6 w-6 items-center justify-center rounded-full ${
+                                isNoted ? 'bg-emerald-600' : 'bg-primary'
+                              }`}
+                            >
+                              {isNoted ? (
+                                <MaterialIcons name="check" size={15} color="#FFFFFF" />
+                              ) : (
+                                <Text className="text-xs font-extrabold text-white">
+                                  {index + 1}
+                                </Text>
+                              )}
+                            </View>
+                            <MaterialIcons name="info" size={18} color={colors.primary} />
+                            <Text className="flex-1 text-base font-extrabold text-ink">
+                              {spec.label}
+                            </Text>
+                          </View>
+                          {spec.description ? (
+                            <Text className="pl-8 text-sm leading-6 text-ink">
+                              {spec.description}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <View
+                          className={`rounded-full px-2.5 py-1 ${
+                            isNoted
+                              ? 'bg-emerald-100 dark:bg-emerald-950'
+                              : 'bg-primary-50'
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs font-bold ${
+                              isNoted
+                                ? 'text-emerald-800 dark:text-emerald-300'
+                                : 'text-primary'
+                            }`}
+                          >
+                            {isNoted ? 'Noted' : 'Note'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Pressable
+                        disabled={submitting}
+                        onPress={() => {
+                          setAcknowledgedNotes((prev) => ({ ...prev, [spec.key]: !isNoted }));
+                          if (formError) setFormError(null);
+                        }}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: isNoted }}
+                        className={`min-h-[48px] flex-row items-center justify-center gap-2 rounded-xl border-2 px-4 py-2.5 ${
+                          isNoted
+                            ? 'border-emerald-500 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950/60'
+                            : 'border-primary bg-surface'
+                        }`}
+                      >
+                        <MaterialIcons
+                          name={isNoted ? 'check-box' : 'check-box-outline-blank'}
+                          size={22}
+                          color={isNoted ? colors.success : colors.primary}
+                        />
+                        <Text
+                          className={`text-sm font-extrabold ${
+                            isNoted
+                              ? 'text-emerald-800 dark:text-emerald-300'
+                              : 'text-primary'
+                          }`}
+                        >
+                          {isNoted ? 'Understood / Noted' : 'Tap to Confirm: I Understand'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                }
+
+                // 2) Linked Custom Barangay Form
+                if (spec.kind === 'custom_form') {
+                  const linkedForm = spec.customFormId
+                    ? customFormById.get(spec.customFormId) ?? null
+                    : null;
+                  const isInlineForm = Boolean(
+                    linkedForm &&
+                      matchedForms.inlineRequirementForms.some((f) => f.id === linkedForm.id)
+                  );
+                  const dedicatedStepIdx = linkedForm
+                    ? wizardSteps.findIndex(
+                        (s) => s.kind === 'custom_form' && s.form.id === linkedForm.id
+                      )
+                    : -1;
+                  const formIsValid = linkedForm
+                    ? validateCustomFormAnswers(
+                        linkedForm,
+                        customAnswersByForm[linkedForm.id] ?? {}
+                      ) === null
+                    : true;
+
+                  return (
+                    <View
+                      key={spec.key}
+                      className="gap-3.5 rounded-2xl border-2 border-primary/40 bg-surface-muted p-4"
+                    >
+                      <View className="flex-row items-start justify-between gap-2.5">
+                        <View className="flex-1 gap-1">
+                          <View className="flex-row items-center gap-2">
+                            <View
+                              className={`h-6 w-6 items-center justify-center rounded-full ${
+                                formIsValid ? 'bg-emerald-600' : 'bg-primary'
+                              }`}
+                            >
+                              {formIsValid ? (
+                                <MaterialIcons name="check" size={15} color="#FFFFFF" />
+                              ) : (
+                                <Text className="text-xs font-extrabold text-white">
+                                  {index + 1}
+                                </Text>
+                              )}
+                            </View>
+                            <MaterialIcons name="dynamic-form" size={18} color={colors.primary} />
+                            <Text className="flex-1 text-base font-extrabold text-ink">
+                              {spec.label}
+                            </Text>
+                          </View>
+                          {spec.description ? (
+                            <Text className="pl-8 text-sm leading-5 text-ink-muted">
+                              {spec.description}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <View
+                          className={`rounded-full px-2.5 py-1 ${
+                            formIsValid
+                              ? 'bg-emerald-100 dark:bg-emerald-950'
+                              : 'bg-amber-100 dark:bg-amber-950'
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs font-bold ${
+                              formIsValid
+                                ? 'text-emerald-800 dark:text-emerald-300'
+                                : 'text-amber-900 dark:text-amber-300'
+                            }`}
+                          >
+                            {formIsValid ? 'Ready' : 'Fill Out'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {!linkedForm ? (
+                        <Banner
+                          tone="info"
+                          message="This custom form is currently paused by your barangay office — no action needed."
+                        />
+                      ) : isInlineForm ? (
+                        <View className="rounded-xl border border-border bg-surface p-4">
+                          <CustomFormRenderer
+                            fields={linkedForm.fields}
+                            answers={customAnswersByForm[linkedForm.id] ?? {}}
+                            onChangeAnswer={(fieldId, val) =>
+                              handleChangeCustomAnswer(linkedForm.id, fieldId, val)
+                            }
+                            disabled={submitting}
+                          />
+                        </View>
+                      ) : dedicatedStepIdx >= 0 ? (
+                        <View className="flex-row flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3.5 py-3">
+                          <Text className="flex-1 text-sm font-medium text-ink-muted">
+                            This form is completed on{' '}
+                            <Text className="font-bold text-ink">
+                              Step {dedicatedStepIdx + 1}
+                            </Text>
+                            .
+                          </Text>
+                          <Button
+                            label={`Go to Step ${dedicatedStepIdx + 1}`}
+                            variant="outline"
+                            size="sm"
+                            onPress={() => goToStep(dedicatedStepIdx)}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                }
+
+                // 3) Standard Photo / File Attachment Requirement
                 const picked = uploads[spec.key];
                 const isCameraOpen = activeCameraTarget === spec.key;
                 const isImage = Boolean(picked && picked.contentType !== 'application/pdf');
@@ -830,21 +1297,23 @@ export default function NewRequestScreen() {
               })
             )}
 
-            <View className="flex-row items-start gap-2 rounded-xl border border-border bg-surface-muted p-3">
-              <MaterialIcons name="lock" size={16} color={colors.primary} style={{ marginTop: 2 }} />
-              <Text className="flex-1 text-xs leading-5 text-ink-muted">
-                Your photos are private and safe (RA 10173). Only authorized barangay staff can
-                view them to process your document, and photos are automatically deleted 30 days
-                after completion.
-              </Text>
-            </View>
+            {attachmentSpecs.length > 0 ? (
+              <View className="flex-row items-start gap-2 rounded-xl border border-border bg-surface-muted p-3">
+                <MaterialIcons name="lock" size={16} color={colors.primary} style={{ marginTop: 2 }} />
+                <Text className="flex-1 text-xs leading-5 text-ink-muted">
+                  Your photos are private and safe (RA 10173). Only authorized barangay staff can
+                  view them to process your document, and photos are automatically deleted 30 days
+                  after completion.
+                </Text>
+              </View>
+            ) : null}
           </View>
         </Card>
   ) : null;
 
   const step4Card = selectedDocType ? (
     <Card
-      title="Step 4: Payment Option (GCash / Cash)"
+      title={`Step ${safeStepIndex + 1}: Payment Option (GCash / Cash)`}
       subtitle={
         selectedDocType.fee > 0
           ? `Document fee: ${formatFee(selectedDocType.fee)}. Choose how you want to pay.`
@@ -984,12 +1453,16 @@ export default function NewRequestScreen() {
         </Card>
   ) : null;
 
+  const purposeStepIdx = wizardSteps.findIndex((s) => s.kind === 'purpose');
+  const reqStepIdx = wizardSteps.findIndex((s) => s.kind === 'requirements');
+  const paymentStepIdx = wizardSteps.findIndex((s) => s.kind === 'payment');
+
   const step5ReviewSection = (
     <View className="gap-5">
-      {/* Step 5: Automatic Estimated Pickup Date */}
+      {/* Final Step: Automatic Estimated Pickup Date */}
       {selectedDocType && estimatedPickupDate ? (
         <Card
-          title="Step 5: Estimated Pickup Date"
+          title={`Step ${safeStepIndex + 1}: Estimated Pickup Date`}
           subtitle="Automatically calculated from your barangay's processing time — no slot booking needed."
         >
           <View className="gap-3.5">
@@ -1045,6 +1518,27 @@ export default function NewRequestScreen() {
         </Card>
       ) : null}
 
+      {/* Inline "Before Final Submission" Custom Forms (if configured by this barangay) */}
+      {matchedForms.beforeSubmitInlineForms.map((inlineForm) => (
+        <Card
+          key={inlineForm.id}
+          title={inlineForm.title}
+          subtitle={
+            inlineForm.description ||
+            `Additional information requested by ${barangayDisplayName} before sending.`
+          }
+        >
+          <CustomFormRenderer
+            fields={inlineForm.fields}
+            answers={customAnswersByForm[inlineForm.id] ?? {}}
+            onChangeAnswer={(fieldId, val) =>
+              handleChangeCustomAnswer(inlineForm.id, fieldId, val)
+            }
+            disabled={submitting}
+          />
+        </Card>
+      ))}
+
       {/* Review Summary with quick Change actions */}
       <Card
         title="Review Before Sending"
@@ -1073,67 +1567,126 @@ export default function NewRequestScreen() {
               />
             </View>
 
-            <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
-              <View className="flex-1 gap-0.5">
-                <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-                  Purpose
-                </Text>
-                <Text className="text-sm font-medium text-ink" numberOfLines={2}>
-                  {purpose.trim() || '—'}
-                </Text>
+            {purposeStepIdx >= 0 ? (
+              <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                    Purpose
+                  </Text>
+                  <Text className="text-sm font-medium text-ink" numberOfLines={2}>
+                    {purpose.trim() || '—'}
+                  </Text>
+                </View>
+                <Button
+                  label="Change"
+                  variant="ghost"
+                  size="sm"
+                  disabled={submitting}
+                  onPress={() => goToStep(purposeStepIdx)}
+                />
               </View>
-              <Button
-                label="Change"
-                variant="ghost"
-                size="sm"
-                disabled={submitting}
-                onPress={() => goToStep(1)}
-              />
-            </View>
+            ) : null}
 
-            <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
-              <View className="flex-1 gap-0.5">
-                <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-                  Requirements
-                </Text>
-                <Text className="text-sm font-bold text-ink">
-                  {requiredCount === 0
-                    ? 'None required'
-                    : `${uploadedCount} of ${requiredCount} attached`}
-                </Text>
-              </View>
-              <Button
-                label="Change"
-                variant="ghost"
-                size="sm"
-                disabled={submitting}
-                onPress={() => goToStep(2)}
-              />
-            </View>
+            {wizardSteps.map((stepDef, idx) => {
+              if (stepDef.kind !== 'custom_form') return null;
+              const questionFields = stepDef.form.fields.filter((f) => f.type !== 'section_header');
+              const answerMap = customAnswersByForm[stepDef.form.id] ?? {};
+              const answeredCount = questionFields.filter((f) => {
+                const v = answerMap[f.id];
+                if (typeof v === 'boolean') return true;
+                if (Array.isArray(v)) return v.length > 0;
+                return typeof v === 'string' && v.trim().length > 0;
+              }).length;
 
-            <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
-              <View className="flex-1 gap-0.5">
-                <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
-                  Payment
-                </Text>
-                <Text className="text-sm font-bold text-ink">
-                  {!selectedDocType || selectedDocType.fee <= 0
-                    ? 'Free (PHP 0.00)'
-                    : paymentMethod === 'gcash'
-                      ? paymentProof && gcashRef.trim().length >= 6
-                        ? `GCash (Receipt attached · Ref ${gcashRef.trim()})`
-                        : 'GCash (Pay now or later)'
-                      : 'Cash at Barangay Hall'}
-                </Text>
+              return (
+                <View
+                  key={stepDef.key}
+                  className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5"
+                >
+                  <View className="flex-1 gap-0.5">
+                    <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                      {stepDef.form.title}
+                    </Text>
+                    <Text className="text-sm font-bold text-ink">
+                      {answeredCount} of {questionFields.length} answered
+                    </Text>
+                  </View>
+                  <Button
+                    label="Change"
+                    variant="ghost"
+                    size="sm"
+                    disabled={submitting}
+                    onPress={() => goToStep(idx)}
+                  />
+                </View>
+              );
+            })}
+
+            {reqStepIdx >= 0 ? (
+              <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                    Requirements
+                  </Text>
+                  <Text className="text-sm font-bold text-ink">
+                    {(() => {
+                      const parts: string[] = [];
+                      if (requiredCount > 0) {
+                        parts.push(`${uploadedCount}/${requiredCount} files`);
+                      }
+                      const noteSpecs = (selectedDocType?.requiredDocs ?? []).filter(
+                        (s) => s.kind === 'note'
+                      );
+                      if (noteSpecs.length > 0) {
+                        const notedCount = noteSpecs.filter((s) => acknowledgedNotes[s.key]).length;
+                        parts.push(`${notedCount}/${noteSpecs.length} notes`);
+                      }
+                      if (matchedForms.inlineRequirementForms.length > 0) {
+                        parts.push(
+                          `${matchedForms.inlineRequirementForms.length} ${
+                            matchedForms.inlineRequirementForms.length === 1 ? 'form' : 'forms'
+                          }`
+                        );
+                      }
+                      return parts.length > 0 ? parts.join(' · ') : 'None required';
+                    })()}
+                  </Text>
+                </View>
+                <Button
+                  label="Change"
+                  variant="ghost"
+                  size="sm"
+                  disabled={submitting}
+                  onPress={() => goToStep(reqStepIdx)}
+                />
               </View>
-              <Button
-                label="Change"
-                variant="ghost"
-                size="sm"
-                disabled={submitting}
-                onPress={() => goToStep(3)}
-              />
-            </View>
+            ) : null}
+
+            {paymentStepIdx >= 0 ? (
+              <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                    Payment
+                  </Text>
+                  <Text className="text-sm font-bold text-ink">
+                    {!selectedDocType || selectedDocType.fee <= 0
+                      ? 'Free (PHP 0.00)'
+                      : paymentMethod === 'gcash'
+                        ? paymentProof && gcashRef.trim().length >= 6
+                          ? `GCash (Receipt attached · Ref ${gcashRef.trim()})`
+                          : 'GCash (Pay now or later)'
+                        : 'Cash at Barangay Hall'}
+                  </Text>
+                </View>
+                <Button
+                  label="Change"
+                  variant="ghost"
+                  size="sm"
+                  disabled={submitting}
+                  onPress={() => goToStep(paymentStepIdx)}
+                />
+              </View>
+            ) : null}
 
             <View className="flex-row items-center justify-between gap-2 border-t border-border pt-2.5">
               <Text className="text-sm font-semibold text-ink-muted">Est. Pickup Date</Text>
@@ -1147,7 +1700,7 @@ export default function NewRequestScreen() {
     </View>
   );
 
-  const nextStepMeta = REQUEST_STEPS[currentStep + 1];
+  const nextStepMeta = wizardSteps[safeStepIndex + 1];
 
   return (
     <KeyboardAvoidingView
@@ -1182,18 +1735,21 @@ export default function NewRequestScreen() {
             </Text>
           </View>
 
-          {/* 5-Step Progress Bar */}
+          {/* Dynamic Multi-Step Progress Bar */}
           {!loadingData && documentTypes.length > 0 ? (
             <StepProgressBar
-              steps={REQUEST_STEPS}
-              currentStep={currentStep}
-              highestReachedStep={highestReachedStep}
+              steps={progressItems}
+              currentStep={safeStepIndex}
+              highestReachedStep={Math.min(highestReachedStep, wizardSteps.length - 1)}
               onStepPress={(idx) => goToStep(idx)}
             />
           ) : null}
 
           {/* Selected document reminder strip on middle steps */}
-          {!loadingData && selectedDocType && currentStep >= 1 && currentStep <= 3 ? (
+          {!loadingData &&
+          selectedDocType &&
+          safeStepIndex > 0 &&
+          safeStepIndex < wizardSteps.length - 1 ? (
             <GlassSurface intensity="subtle" borderRadius={14}>
               <View className="flex-row items-center justify-between gap-2 px-4 py-2.5">
                 <View className="flex-1 flex-row items-center gap-2">
@@ -1230,11 +1786,29 @@ export default function NewRequestScreen() {
             <LoadingState message="Loading available documents for your barangay..." />
           ) : (
             <>
-              {currentStep === 0 ? step1Card : null}
-              {currentStep === 1 ? step2Card : null}
-              {currentStep === 2 ? step3Card : null}
-              {currentStep === 3 ? step4Card : null}
-              {currentStep === 4 ? step5ReviewSection : null}
+              {activeStep.kind === 'document' ? step1Card : null}
+              {activeStep.kind === 'purpose' ? step2Card : null}
+              {activeStep.kind === 'requirements' ? step3Card : null}
+              {activeStep.kind === 'payment' ? step4Card : null}
+              {activeStep.kind === 'custom_form' ? (
+                <Card
+                  title={`Step ${safeStepIndex + 1}: ${activeStep.form.title}`}
+                  subtitle={
+                    activeStep.form.description ||
+                    `Please complete this form provided by ${barangayDisplayName}.`
+                  }
+                >
+                  <CustomFormRenderer
+                    fields={activeStep.form.fields}
+                    answers={customAnswersByForm[activeStep.form.id] ?? {}}
+                    onChangeAnswer={(fieldId, val) =>
+                      handleChangeCustomAnswer(activeStep.form.id, fieldId, val)
+                    }
+                    disabled={submitting}
+                  />
+                </Card>
+              ) : null}
+              {activeStep.kind === 'review' ? step5ReviewSection : null}
 
               {/* Paginated Step Footer Controls */}
               {documentTypes.length > 0 ? (
@@ -1244,7 +1818,7 @@ export default function NewRequestScreen() {
                     {submitProgress ? <Banner tone="info" message={submitProgress} /> : null}
 
                     <View className="flex-row flex-wrap items-center gap-3">
-                      {currentStep > 0 ? (
+                      {safeStepIndex > 0 ? (
                         <View className="min-w-[116px]">
                           <Button
                             label="Back"
@@ -1259,7 +1833,7 @@ export default function NewRequestScreen() {
                       ) : null}
 
                       <View className="min-w-[180px] flex-1">
-                        {currentStep < REQUEST_STEPS.length - 1 ? (
+                        {safeStepIndex < wizardSteps.length - 1 ? (
                           <Button
                             label={`Next: ${nextStepMeta?.shortLabel ?? 'Continue'}`}
                             icon="arrow-forward"

@@ -138,6 +138,8 @@ export function formatAuditAction(action: string): string {
       return 'Barangay document catalogue updated';
     case 'requirement_catalog_updated':
       return 'Barangay requirements updated';
+    case 'custom_form_updated':
+      return 'Barangay custom form updated';
     case 'manager_role_updated':
       return 'App Manager updated account role';
     case 'manager_barangay_assigned':
@@ -253,4 +255,57 @@ export function slugifyRequirementKey(label: string): string {
     .replace(/^_+|_+$/g, '')
     .slice(0, 56);
   return cleaned.length >= 2 ? cleaned : `req_${Date.now().toString(36)}`;
+}
+
+/** Human-readable label for a requirement kind. */
+export function formatRequirementKindLabel(
+  kind: 'attachment' | 'note' | 'custom_form' | undefined
+): string {
+  switch (kind) {
+    case 'note':
+      return 'Requirement Note';
+    case 'custom_form':
+      return 'Custom Form';
+    default:
+      return 'File / Photo Attachment';
+  }
+}
+
+/** Human-readable description of where a barangay custom form appears for residents. */
+export function formatCustomFormPlacementLabel(
+  mode: 'via_requirement' | 'after_document' | 'extra_step' | 'before_submit' | 'replace_form',
+  stepPosition?:
+    | 'inline_requirements'
+    | 'after_document'
+    | 'after_purpose'
+    | 'after_requirements'
+    | 'before_review'
+): string {
+  switch (mode) {
+    case 'via_requirement':
+      if (stepPosition === 'after_document') {
+        return 'Via Requirement (step after Document)';
+      }
+      if (stepPosition === 'after_requirements') {
+        return 'Via Requirement (step after Requirements)';
+      }
+      return 'Via Requirement (inside Requirements step)';
+    case 'after_document':
+      return 'After selecting document';
+    case 'before_submit':
+      return 'Before final submission';
+    case 'replace_form':
+      return 'Replaces standard form';
+    case 'extra_step':
+      switch (stepPosition) {
+        case 'after_purpose':
+          return 'Extra step after Purpose';
+        case 'after_requirements':
+          return 'Extra step after Requirements';
+        case 'before_review':
+          return 'Extra step before Review';
+        default:
+          return 'Extra step after Document';
+      }
+  }
 }

@@ -4,7 +4,7 @@
 
 ## 1. PostgreSQL Schema (`supabase/migrations/`)
 
-Run migrations in order: `001_schema.sql` → `002_rls_policies.sql` → `003_rpc_functions.sql` → `004_storage.sql` → `005_barangays_and_payments.sql` → `006_push_tokens.sql` → `007_app_manager_bootstrap.sql` *(optional)* → `008_oauth_profile_onboarding.sql` → `009_retain_deleted_account_records.sql` → `010_barangay_document_customization.sql`. All migration scripts are idempotent.
+Run migrations in order: `001_schema.sql` → `002_rls_policies.sql` → `003_rpc_functions.sql` → `004_storage.sql` → `005_barangays_and_payments.sql` → `006_push_tokens.sql` → `007_app_manager_bootstrap.sql` *(optional)* → `008_oauth_profile_onboarding.sql` → `009_retain_deleted_account_records.sql` → `010_barangay_document_customization.sql` → `011_barangay_custom_forms.sql`. All migration scripts are idempotent.
 
 ### Enums
 - `public.user_role`: `'resident' | 'staff' | 'admin'`
@@ -72,7 +72,10 @@ Seeded with 4 global default documents (`barangay_id IS NULL`): **Barangay Clear
 Stores per-barangay overrides for global App Manager default `document_types` (`barangay_id`, `document_type_id`, `is_enabled`, `custom_name`, `custom_description`, `fee`, `processing_days`, `required_docs`). Strictly isolated per barangay via RLS.
 
 #### `public.barangay_requirements`
-Stores barangay-exclusive custom requirement definitions (`barangay_id`, `key`, `label`, `description` — e.g., Mayor's Permit) that admins can assign across any combination of their barangay's documents. Strictly isolated per barangay via RLS.
+Stores barangay-exclusive requirement definitions and local edits (`barangay_id`, `key`, `label`, `description`, `requirement_kind` in `'attachment' | 'note' | 'custom_form'`, `custom_form_id` FK to `barangay_custom_forms`) that admins can assign and edit across any combination of their barangay's documents. Strictly isolated per barangay via RLS and `private.enforce_barangay_requirement_scope()`.
+
+#### `public.barangay_custom_forms`
+Stores barangay-exclusive custom forms built by Barangay Admins (`barangay_id`, `title`, `description`, `placement_mode` in `'via_requirement' | 'extra_step' | 'before_submit' | 'replace_form' | 'after_document'`, `step_position`, `target_document_ids`, `include_standard_requirements`, ordered `fields` JSONB array, `is_active`, `sort_order`). Strictly isolated per barangay via RLS and `private.enforce_barangay_custom_form_scope()`. Resident submissions are saved as immutable snapshots on `requests.custom_form_responses`.
 
 #### `public.deleted_account_records`
 Archives non-attachment resident details (`original_user_id`, `full_name`, `email`, `address`, `contact_number`, `role`, barangay fields, `deleted_by`, `retained_requests_count`, `purged_attachments_count`, `deleted_at`) when accounts are deleted, while all uploaded requirement files and payment proofs are permanently erased. Staff reads are isolated to their own `barangay_id`.

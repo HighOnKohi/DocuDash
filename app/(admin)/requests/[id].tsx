@@ -16,6 +16,7 @@ import {
 import { LiveStatusPill } from '@/components/AnalyticsCharts';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { CustomFormAnswersCard } from '@/components/CustomFormAnswersCard';
 import { useGlassCanvasStyle } from '@/components/GlassSurface';
 import { Banner, EmptyState, LoadingState } from '@/components/StateView';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -614,6 +615,13 @@ export default function AdminRequestReviewScreen() {
                 </View>
               </Card>
 
+              {/* Submitted Barangay Custom Form Responses */}
+              <CustomFormAnswersCard
+                submissions={request.custom_form_responses}
+                title="Custom Barangay Form Responses"
+                subtitle="Answers submitted by the resident on your barangay's custom form(s)."
+              />
+
               {/* Requirement Viewer (60-second signed URLs) */}
               <Card
                 title="Requirement Viewer (Private Storage)"
@@ -681,6 +689,47 @@ export default function AdminRequestReviewScreen() {
                   ) : null}
                   <View className="gap-3">
                     {effectiveRequiredDocs.map((spec) => {
+                      if (spec.kind === 'note') {
+                        return (
+                          <View
+                            key={spec.key}
+                            className="gap-1.5 rounded-lg border border-primary-200 bg-primary-50/50 p-4 dark:border-primary-800 dark:bg-primary-950/30"
+                          >
+                            <View className="flex-row items-center justify-between gap-2">
+                              <View className="flex-1 flex-row items-center gap-2">
+                                <MaterialIcons name="info-outline" size={16} color={colors.primary} />
+                                <Text className="text-sm font-bold text-ink">{spec.label}</Text>
+                              </View>
+                              <Text className="text-xs font-bold text-primary">
+                                Requirement Note
+                              </Text>
+                            </View>
+                            {spec.description ? (
+                              <Text className="text-xs leading-5 text-ink-muted">
+                                {spec.description}
+                              </Text>
+                            ) : null}
+                          </View>
+                        );
+                      }
+
+                      if (spec.kind === 'custom_form') {
+                        return (
+                          <View
+                            key={spec.key}
+                            className="flex-row items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted p-4"
+                          >
+                            <View className="flex-1 flex-row items-center gap-2">
+                              <MaterialIcons name="dynamic-form" size={16} color={colors.primary} />
+                              <Text className="text-sm font-bold text-ink">{spec.label}</Text>
+                            </View>
+                            <Text className="text-xs font-bold text-primary">
+                              Custom Form (shown above)
+                            </Text>
+                          </View>
+                        );
+                      }
+
                       const files = attachmentsByDocType.get(spec.key) ?? [];
                       return (
                         <View

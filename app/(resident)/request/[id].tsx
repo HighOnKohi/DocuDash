@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { CustomFormAnswersCard } from '@/components/CustomFormAnswersCard';
 import { GcashPaymentDetails } from '@/components/GcashPaymentDetails';
 import { GlassModal, GlassSurface, useGlassCanvasStyle } from '@/components/GlassSurface';
 import {
@@ -1020,6 +1021,9 @@ export default function RequestDetailScreen() {
               )}
             </Card>
 
+            {/* Barangay Custom Form Answers */}
+            <CustomFormAnswersCard submissions={request.custom_form_responses} />
+
             {/* Requirements */}
             <Card
               title="Uploaded Requirements"
@@ -1031,6 +1035,45 @@ export default function RequestDetailScreen() {
             >
               <View className="gap-3">
                 {effectiveRequiredDocs.map((spec) => {
+                  if (spec.kind === 'note') {
+                    return (
+                      <View
+                        key={spec.key}
+                        className="gap-1.5 rounded-lg border border-primary-200 bg-primary-50/50 p-3.5 dark:border-primary-800 dark:bg-primary-950/30"
+                      >
+                        <View className="flex-row items-center justify-between gap-2">
+                          <View className="flex-1 flex-row items-center gap-1.5">
+                            <MaterialIcons name="info-outline" size={16} color={colors.primary} />
+                            <Text className="flex-1 text-sm font-bold text-ink">{spec.label}</Text>
+                          </View>
+                          <Text className="text-xs font-bold text-primary">Note</Text>
+                        </View>
+                        {spec.description ? (
+                          <Text className="text-xs leading-5 text-ink-muted">
+                            {spec.description}
+                          </Text>
+                        ) : null}
+                      </View>
+                    );
+                  }
+
+                  if (spec.kind === 'custom_form') {
+                    return (
+                      <View
+                        key={spec.key}
+                        className="flex-row items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted p-3.5"
+                      >
+                        <View className="flex-1 flex-row items-center gap-2">
+                          <MaterialIcons name="dynamic-form" size={16} color={colors.primary} />
+                          <Text className="flex-1 text-sm font-bold text-ink">{spec.label}</Text>
+                        </View>
+                        <Text className="text-xs font-semibold text-primary">
+                          Custom Form (above)
+                        </Text>
+                      </View>
+                    );
+                  }
+
                   const files = attachmentsByDocType.get(spec.key) ?? [];
                   const isCameraOpen = cameraDocType === spec.key;
                   return (

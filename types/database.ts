@@ -1,6 +1,6 @@
 /**
  * Shared TypeScript types mirroring the PostgreSQL schema in
- * `supabase/migrations/001_schema.sql` through `010_barangay_document_customization.sql`.
+ * `supabase/migrations/001_schema.sql` through `011_barangay_custom_forms.sql`.
  *
  * Compatible with `@supabase/supabase-js` v2 generics (`createClient<Database>`).
  */
@@ -17,11 +17,74 @@ export type PaymentTiming = 'pay_now' | 'pay_on_pickup';
 
 export type PaymentStatus = 'unpaid' | 'submitted' | 'verified' | 'rejected' | 'waived';
 
-/** One required document entry inside `document_types.required_docs`. */
+/** Kind of requirement attached to a document type. */
+export type RequirementKind = 'attachment' | 'note' | 'custom_form';
+
+/** One required item entry inside `document_types.required_docs`. */
 export interface RequiredDocSpec {
   key: string;
   label: string;
   description: string;
+  /** Defaults to `'attachment'` when omitted (backward compatible). */
+  kind?: RequirementKind;
+  /** References `barangay_custom_forms.id` when `kind === 'custom_form'`. */
+  customFormId?: string | null;
+}
+
+/** How a barangay-exclusive custom form attaches into the resident request flow. */
+export type CustomFormPlacementMode =
+  | 'via_requirement'
+  | 'extra_step'
+  | 'before_submit'
+  | 'replace_form'
+  | 'after_document';
+
+/** Where a `via_requirement` or `extra_step` custom form appears in the request wizard. */
+export type CustomFormStepPosition =
+  | 'inline_requirements'
+  | 'after_document'
+  | 'after_purpose'
+  | 'after_requirements'
+  | 'before_review';
+
+/** Supported elderly-friendly form field types inside a barangay custom form. */
+export type CustomFormFieldType =
+  | 'short_text'
+  | 'long_text'
+  | 'number'
+  | 'date'
+  | 'phone'
+  | 'single_choice'
+  | 'multi_choice'
+  | 'dropdown'
+  | 'yes_no'
+  | 'section_header';
+
+/** One draggable/editable element inside `barangay_custom_forms.fields`. */
+export interface CustomFormField {
+  id: string;
+  type: CustomFormFieldType;
+  label: string;
+  helpText?: string;
+  placeholder?: string;
+  required: boolean;
+  options?: string[];
+}
+
+/** Single submitted answer stored inside `requests.custom_form_responses`. */
+export interface CustomFormFieldAnswer {
+  fieldId: string;
+  label: string;
+  type: CustomFormFieldType;
+  value: string | string[] | boolean | null;
+}
+
+/** Immutable submitted form snapshot stored on `requests.custom_form_responses`. */
+export interface CustomFormSubmission {
+  formId: string;
+  formTitle: string;
+  placementMode: CustomFormPlacementMode;
+  answers: CustomFormFieldAnswer[];
 }
 
 /** Allowed audit action identifiers written to `public.audit_logs`. */
@@ -43,6 +106,7 @@ export type AuditAction =
   | 'barangay_updated'
   | 'document_catalog_updated'
   | 'requirement_catalog_updated'
+  | 'custom_form_updated'
   | 'manager_role_updated'
   | 'manager_barangay_assigned'
   | 'manager_admin_request_updated'
@@ -286,6 +350,8 @@ export interface Database {
           key: string;
           label: string;
           description: string;
+          requirement_kind: RequirementKind;
+          custom_form_id: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -295,6 +361,8 @@ export interface Database {
           key: string;
           label: string;
           description?: string;
+          requirement_kind?: RequirementKind;
+          custom_form_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -304,6 +372,59 @@ export interface Database {
           key?: string;
           label?: string;
           description?: string;
+          requirement_kind?: RequirementKind;
+          custom_form_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      barangay_custom_forms: {
+        Row: {
+          id: string;
+          barangay_id: string;
+          title: string;
+          description: string;
+          placement_mode: CustomFormPlacementMode;
+          step_position: CustomFormStepPosition;
+          target_document_ids: string[];
+          include_standard_requirements: boolean;
+          fields: CustomFormField[];
+          is_active: boolean;
+          sort_order: number;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          barangay_id: string;
+          title: string;
+          description?: string;
+          placement_mode?: CustomFormPlacementMode;
+          step_position?: CustomFormStepPosition;
+          target_document_ids?: string[];
+          include_standard_requirements?: boolean;
+          fields?: CustomFormField[];
+          is_active?: boolean;
+          sort_order?: number;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          barangay_id?: string;
+          title?: string;
+          description?: string;
+          placement_mode?: CustomFormPlacementMode;
+          step_position?: CustomFormStepPosition;
+          target_document_ids?: string[];
+          include_standard_requirements?: boolean;
+          fields?: CustomFormField[];
+          is_active?: boolean;
+          sort_order?: number;
+          created_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -352,6 +473,7 @@ export interface Database {
           estimated_pickup_date: string | null;
           processing_days_snapshot: number;
           required_docs_snapshot: RequiredDocSpec[] | null;
+          custom_form_responses: CustomFormSubmission[];
           qr_token: string | null;
           reviewed_by: string | null;
           completed_at: string | null;
@@ -383,6 +505,7 @@ export interface Database {
           estimated_pickup_date?: string | null;
           processing_days_snapshot?: number;
           required_docs_snapshot?: RequiredDocSpec[] | null;
+          custom_form_responses?: CustomFormSubmission[];
           qr_token?: string | null;
           reviewed_by?: string | null;
           completed_at?: string | null;
@@ -414,6 +537,7 @@ export interface Database {
           estimated_pickup_date?: string | null;
           processing_days_snapshot?: number;
           required_docs_snapshot?: RequiredDocSpec[] | null;
+          custom_form_responses?: CustomFormSubmission[];
           qr_token?: string | null;
           reviewed_by?: string | null;
           completed_at?: string | null;
@@ -718,6 +842,7 @@ export type DocumentType = Database['public']['Tables']['document_types']['Row']
 export type BarangayDocumentConfig =
   Database['public']['Tables']['barangay_document_configs']['Row'];
 export type BarangayRequirement = Database['public']['Tables']['barangay_requirements']['Row'];
+export type BarangayCustomForm = Database['public']['Tables']['barangay_custom_forms']['Row'];
 
 /** Resolved document definition for a specific barangay (global default + override, or barangay custom). */
 export interface EffectiveDocumentType {
@@ -746,6 +871,8 @@ export interface BarangayRequirementItem {
   key: string;
   label: string;
   description: string;
+  kind: RequirementKind;
+  customFormId?: string | null;
   isCustom: boolean;
   id?: string;
   assignedDocumentIds: string[];
